@@ -14,17 +14,22 @@ Company boards (need slugs/tokens in ``config.json``):
     greenhouse, ashby, lever, smartrecruiters, personio, recruitee
 Aggregators (no config needed; ``enabled`` gates them):
     arbeitnow, remoteok, remotive, jobicy, weworkremotely, themuse, himalayas
+Optional sources from the Dossier family (disabled by default; see config.json):
+    freehire (keyless), adzuna (app_id/app_key), jsearch (api_key)
 Regional API (opt-in, unofficial):
     arbeitsagentur
 """
 
 from . import (  # noqa: F401
+    adzuna,
     arbeitnow,
     arbeitsagentur,
     ashby,
+    freehire,
     greenhouse,
     himalayas,
     jobicy,
+    jsearch,
     lever,
     personio,
     recruitee,
@@ -38,7 +43,7 @@ from . import (  # noqa: F401
 SOURCES = (
     "greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee",
     "arbeitsagentur", "arbeitnow", "remoteok", "remotive", "jobicy", "weworkremotely",
-    "themuse", "himalayas",
+    "themuse", "himalayas", "freehire", "adzuna", "jsearch",
 )
 
 # Boards that take a list of company slugs/tokens.
@@ -46,10 +51,10 @@ BOARD_SOURCES = ("greenhouse", "ashby", "lever", "smartrecruiters", "personio", 
 
 # Sources without company slugs: one enabled flag each.
 AGGREGATOR_SOURCES = ("arbeitnow", "remoteok", "remotive", "jobicy", "weworkremotely",
-                      "themuse", "himalayas")
+                      "themuse", "himalayas", "freehire", "adzuna", "jsearch")
 
 __all__ = [
-    "AGGREGATOR_SOURCES", "BOARD_SOURCES", "SOURCES", "arbeitsagentur", "arbeitnow", "ashby",
-    "greenhouse", "himalayas", "jobicy", "lever", "personio", "recruitee", "remoteok",
-    "remotive", "smartrecruiters", "themuse", "weworkremotely",
+    "AGGREGATOR_SOURCES", "BOARD_SOURCES", "SOURCES", "adzuna", "arbeitsagentur", "arbeitnow",
+    "ashby", "freehire", "greenhouse", "himalayas", "jobicy", "jsearch", "lever", "personio",
+    "recruitee", "remoteok", "remotive", "smartrecruiters", "themuse", "weworkremotely",
 ]

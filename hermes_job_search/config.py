@@ -57,6 +57,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # The Muse API sits behind Cloudflare and answers 403/404 to plain HTTP clients.
         "themuse": {"enabled": False, "pages": 2},
         "himalayas": {"enabled": True, "count": 100},
+        # Optional sources (the Dossier family), off until enabled.
+        # freehire needs no key; adzuna needs app_id + app_key (free tier);
+        # jsearch needs api_key (host: openwebninja or rapidapi).
+        "freehire": {"enabled": False, "q": "", "cities": [], "limit": 50,
+                     "posted_within_days": 30, "fetch_details": True},
+        "adzuna": {"enabled": False, "app_id": "", "app_key": "", "was": [], "wo": "",
+                   "umkreis": 30, "size": 50, "max_pages": 1, "veroeffentlichtseit": 30},
+        "jsearch": {"enabled": False, "api_key": "", "host": "openwebninja", "query": "",
+                    "location": "", "num_pages": 1, "country": "de", "date_posted": "month"},
     },
     "scan": {
         # Keep only postings whose title matches a profile role or skill term.

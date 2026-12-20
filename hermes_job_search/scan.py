@@ -28,12 +28,15 @@ from .sources import (
     AGGREGATOR_SOURCES,
     BOARD_SOURCES,
     SOURCES,
+    adzuna,
     arbeitnow,
     arbeitsagentur,
     ashby,
+    freehire,
     greenhouse,
     himalayas,
     jobicy,
+    jsearch,
     lever,
     personio,
     recruitee,
@@ -62,6 +65,9 @@ AGGREGATOR_MODULES = {
     "weworkremotely": weworkremotely,
     "themuse": themuse,
     "himalayas": himalayas,
+    "freehire": freehire,
+    "adzuna": adzuna,
+    "jsearch": jsearch,
 }
 # Sources that read plain text/XML feeds instead of JSON.
 TEXT_SOURCES = {"personio", "weworkremotely"}
@@ -223,6 +229,8 @@ def run_scan(
         if name in wanted and cfg.get("enabled"):
             fetcher = text_fetch if name in TEXT_SOURCES else fetch
             batches[name] = _scan_aggregator(name, AGGREGATOR_MODULES[name], cfg, profile, scan_cfg, fetcher)
+            if name == "freehire":
+                batches[name]["_fetch_details"] = bool(cfg.get("fetch_details", True))
 
     ba_cfg = dict(sources_cfg.get("arbeitsagentur") or {})
     if "arbeitsagentur" in wanted and ba_cfg.get("enabled"):
@@ -262,6 +270,17 @@ def run_scan(
                             store.conn.commit()
                     except SourceError as exc:
                         summary["errors"].append(f"arbeitsagentur detail {job['source_id']}: {exc}")
+                elif (name == "freehire" and stats.get("_fetch_details")
+                        and job.get("source_id")):
+                    try:
+                        text = freehire.detail(job["source_id"], fetch=detail_fetch)
+                        report["detail_fetches"] += 1
+                        if text:
+                            store.conn.execute("UPDATE jobs SET description = ? WHERE id = ?",
+                                               (text, result["id"]))
+                            store.conn.commit()
+                    except SourceError as exc:
+                        summary["errors"].append(f"freehire detail {job['source_id']}: {exc}")
             else:
                 if result["duplicate"]:
                     summary["duplicates"] += 1

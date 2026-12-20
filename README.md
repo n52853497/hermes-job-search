@@ -12,12 +12,14 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
 
 ## What it does
 
-- **Sources** — 14 platforms across three families (details under *Platforms* below):
+- **Sources** — 17 platforms across three families (details under *Platforms* below):
   company boards Greenhouse, Ashby, Lever, SmartRecruiters, Personio, Recruitee
   (slugs in `config.json`); no-config aggregators Arbeitnow, Remote OK, Remotive,
   Jobicy, We Work Remotely, The Muse, Himalayas (on by default, `enabled: false`
-  turns one off); and an opt-in Bundesagentur für Arbeit adapter. Boards and
-  aggregators are filtered by title against your profile roles/skills.
+  turns one off); optional Dossier-style sources FreeHire (keyless, on once enabled),
+  Adzuna (`app_id` + `app_key`) and JSearch (`api_key`, Google for Jobs: LinkedIn,
+  Indeed, Glassdoor, StepStone); and an opt-in Bundesagentur für Arbeit adapter.
+  Boards and aggregators are filtered by title against your profile roles/skills.
 - **Variants** — the same posting often appears on several boards, sometimes with a
   different title spelling (e.g. `(m/w/d)`). `job_fingerprint()` normalizes company +
   title (case, punctuation, gender markers) so all of them map to one job; every
@@ -153,10 +155,16 @@ Tokens are the board slugs in the public URLs: `boards.greenhouse.io/<token>`,
 | We Work Remotely | RSS | – | remote only |
 | The Muse | aggregator | – | off by default: Cloudflare blocks plain clients (403/404) |
 | Himalayas | aggregator | – | remote only |
+| FreeHire | aggregator | – (key optional) | optional, off by default; company career pages; `sources.freehire`, details fetched for new postings |
+| Adzuna | aggregator | app_id + app_key | optional, off by default; free key at developer.adzuna.com; keys only in local `config.json` |
+| JSearch | aggregator | api_key | optional, off by default; Google for Jobs (LinkedIn, Indeed, Glassdoor, StepStone); `host`: `openwebninja` or `rapidapi` |
 | Bundesagentur für Arbeit | search API | opt-in | unofficial, see below |
 
-All endpoints are public and unauthenticated; nothing is scraped. LinkedIn, Xing,
-StepStone and Indeed have no public API and are intentionally not included.
+All endpoints are public and unauthenticated; nothing is scraped. Adzuna and JSearch
+are opt-in and stay silent until enabled with their keys in the local `config.json`
+(never committed); missing keys show up as a scan error for that source only.
+LinkedIn, Xing, StepStone and Indeed directly have no public API and are intentionally
+not included.
 
 ## CLI
 

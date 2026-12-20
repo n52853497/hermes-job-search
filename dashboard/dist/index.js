@@ -42,6 +42,7 @@
     personio: "Personio", recruitee: "Recruitee", arbeitsagentur: "Bundesagentur",
     arbeitnow: "Arbeitnow", remoteok: "Remote OK", remotive: "Remotive", jobicy: "Jobicy",
     weworkremotely: "We Work Remotely", themuse: "The Muse", himalayas: "Himalayas",
+    freehire: "FreeHire", adzuna: "Adzuna", jsearch: "JSearch (Google Jobs)",
   };
 
   function setStandortOption(markdown, key, value) {
