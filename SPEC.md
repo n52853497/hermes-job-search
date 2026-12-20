@@ -1,6 +1,6 @@
 # Spec hermes-job-search
 
-Status: ENTWURF   <!-- nach Abnahme: ABGENOMMEN <Datum> @ <commit>. Entscheidungen: Dokumentensprache wählbar (de/en); Versand nur mit expliziter Approval, nicht in v1 -->
+Status: ABGENOMMEN 2026-12-20 @ 31b166e52634   <!-- Abnahme 1 durch Lars; Entscheidungen: Doc-Sprache de/en wählbar, Versand v2 Option a (SMTP + Bestätigungs-Gate), Q1–Q4 siehe unten -->
 
 ## Für wen und wozu
 Für eine Person (Lars), die ihre Jobsuche lokal und nachvollziehbar führen will:
