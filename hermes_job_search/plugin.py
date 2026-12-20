@@ -16,6 +16,7 @@ from .documents import generate_documents
 from .profile import TEMPLATE, load_profile
 from .scan import run_scan, score_unscored
 from .scoring import score_job
+from .sources import AGGREGATOR_SOURCES, BOARD_SOURCES, SOURCES
 from .store import STATUSES, Store
 
 TOOLSET = "job_search"
@@ -50,21 +51,26 @@ def tool_status(params: dict[str, Any] | None = None, **_kw: Any) -> str:
         followups = store.due_followups() if params.get("include_followups", True) else []
         recent = store.list_applications(limit=5)
     sources = config.get("sources") or {}
-    ba = sources.get("arbeitsagentur") or {}
     return _json({
         **stats,
         "profile": bool(profile),
         "profile_name": profile.name if profile else "",
-        "sources": {
-            "greenhouse": len(sources.get("greenhouse") or []),
-            "ashby": len(sources.get("ashby") or []),
-            "lever": len(sources.get("lever") or []),
-            "arbeitsagentur": bool(ba.get("enabled")),
-        },
+        "sources": _sources_summary(sources),
         "followups": followups[:10],
         "applications_recent": recent,
         "home": str(home),
     })
+
+
+def _sources_summary(sources: dict[str, Any]) -> dict[str, Any]:
+    """Boards as slug counts, aggregators/BA as on/off."""
+    summary: dict[str, Any] = {}
+    for name in BOARD_SOURCES:
+        summary[name] = len(sources.get(name) or [])
+    for name in AGGREGATOR_SOURCES:
+        summary[name] = bool((sources.get(name) or {}).get("enabled"))
+    summary["arbeitsagentur"] = bool((sources.get("arbeitsagentur") or {}).get("enabled"))
+    return summary
 
 
 def tool_scan(params: dict[str, Any] | None = None, **_kw: Any) -> str:
@@ -262,7 +268,7 @@ def register(ctx) -> None:
         toolset=TOOLSET,
         schema=_schema("job_search_scan",
                        "Scan configured public job sources (Greenhouse, Ashby, Lever, Bundesagentur) into the local store and score new postings.",
-                       {"source": {"type": "string", "enum": ["greenhouse", "ashby", "lever", "arbeitsagentur"]}}),
+                       {"source": {"type": "string", "enum": list(SOURCES)}}),
         handler=_wrap(tool_scan),
         description="Scan job sources and store new postings.",
     )

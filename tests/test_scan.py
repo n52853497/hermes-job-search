@@ -14,6 +14,11 @@ def write_config(home, **sources):
 
     cfg = load_config(home)
     cfg["sources"].update(sources)
+    # Keep the default-on aggregators out of these board-focused tests.
+    for key in ("arbeitnow", "remoteok", "remotive", "jobicy", "weworkremotely", "themuse",
+                "himalayas", "smartrecruiters", "personio", "recruitee"):
+        if key not in sources:
+            cfg["sources"][key] = {"enabled": False} if not isinstance(cfg["sources"].get(key), list) else []
     (home / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
 
 

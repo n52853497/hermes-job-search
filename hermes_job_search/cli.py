@@ -13,6 +13,7 @@ from .documents import generate_documents
 from .profile import TEMPLATE, load_profile
 from .scan import run_scan, score_unscored
 from .scoring import score_job
+from .sources import SOURCES
 from .store import STATUSES, Store
 
 OUT = lambda payload: print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))  # noqa: E731
@@ -180,7 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_profile)
 
     p = sub.add_parser("scan", help="scan configured sources")
-    p.add_argument("--source", choices=["greenhouse", "ashby", "lever", "arbeitsagentur"])
+    p.add_argument("--source", choices=list(SOURCES))
     p.set_defaults(func=cmd_scan)
 
     p = sub.add_parser("list", help="list stored jobs")

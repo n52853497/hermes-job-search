@@ -8,6 +8,7 @@ Tables
 jobs          one row per posting (deduplicated by fingerprint)
 scores        one current score per job (deterministic or agent-provided)
 applications  the tracker: status, notes, next follow-up
+job_variants  alternate postings of the same job (other boards/URLs), kept per job
 meta          key/value bookkeeping (last scan)
 """
 
@@ -71,6 +72,20 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS job_variants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    source TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    UNIQUE(job_id, source, source_id, url)
+);
+CREATE INDEX IF NOT EXISTS idx_job_variants_job ON job_variants(job_id);
 """
 
 
@@ -79,7 +94,12 @@ def now_iso() -> str:
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+    value = (text or "").lower()
+    # Drop gender markers so "Java Entwickler (m/w/d)" and "Java Entwickler" share one identity.
+    value = re.sub(r"\((?:[mwdfx]\s*[/|,]\s*){1,2}[mwdfx]\)", " ", value)
+    value = re.sub(r"\b(?:all|any)\s+genders?\b|\b(m|w|d|f|x)\s*/\s*(m|w|d)\s*/\s*(m|w|d)\b|\bdivers\b",
+                   " ", value)
+    return re.sub(r"[^a-z0-9]+", " ", value).strip()
 
 
 def job_fingerprint(company: str, title: str) -> str:
@@ -114,30 +134,42 @@ class Store:
     # -- jobs -------------------------------------------------------------
 
     def upsert_job(self, job: dict[str, Any]) -> dict[str, Any]:
-        """Insert or refresh a posting. Returns ``{"id", "created", "duplicate"}``.
+        """Insert or refresh a posting. Returns ``{"id", "created", "duplicate", "variant"}``.
 
         A posting with the same company+title fingerprint that was already seen
-        from another source is not inserted twice; the existing row is refreshed
-        and reported as ``duplicate=True``.
+        (same source reposted, or another board/URL) is not inserted twice; the
+        existing row is refreshed, the other place is kept in ``job_variants``
+        and the call is reported as ``duplicate=True`` (``variant=True`` when the
+        posting came from a different board or URL than the stored primary).
         """
         company = str(job.get("company") or "").strip()
         title = str(job.get("title") or "").strip()
         fingerprint = job_fingerprint(company, title)
         existing = self.conn.execute(
-            "SELECT id, source FROM jobs WHERE fingerprint = ?", (fingerprint,)
+            "SELECT id, source, source_id, url FROM jobs WHERE fingerprint = ?", (fingerprint,)
         ).fetchone()
 
         now = now_iso()
         if existing:
+            job_source = str(job.get("source") or "")
+            job_source_id = str(job.get("source_id") or "")
+            job_url = str(job.get("url") or "")
+            is_variant = bool(
+                job_source != existing["source"]
+                or (job_url and job_url != existing["url"])
+                or (job_source_id and job_source_id != existing["source_id"])
+            )
             self.conn.execute(
                 "UPDATE jobs SET last_seen = ?, url = COALESCE(NULLIF(?, ''), url), "
                 "description = CASE WHEN length(?) > length(description) THEN ? ELSE description END, "
                 "salary = COALESCE(NULLIF(?, ''), salary) WHERE id = ?",
-                (now, job.get("url") or "", job.get("description") or "", job.get("description") or "",
+                (now, job_url, job.get("description") or "", job.get("description") or "",
                  job.get("salary") or "", existing["id"]),
             )
+            if is_variant:
+                self._record_variant(existing["id"], job, now)
             self.conn.commit()
-            return {"id": existing["id"], "created": False, "duplicate": existing["source"] != job.get("source")}
+            return {"id": existing["id"], "created": False, "duplicate": is_variant, "variant": is_variant}
 
         jid = job_id_for(str(job.get("source") or ""), str(job.get("source_id") or ""),
                          str(job.get("url") or ""), company, title)
@@ -154,7 +186,25 @@ class Store:
             ),
         )
         self.conn.commit()
-        return {"id": jid, "created": True, "duplicate": False}
+        return {"id": jid, "created": True, "duplicate": False, "variant": False}
+
+    def _record_variant(self, job_id: str, job: dict[str, Any], now: str) -> None:
+        """Keep an alternate posting (board/URL/title) of an already stored job."""
+        self.conn.execute(
+            "INSERT INTO job_variants (job_id, source, source_id, url, title, location, first_seen, last_seen) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(job_id, source, source_id, url) DO UPDATE SET last_seen = excluded.last_seen",
+            (job_id, str(job.get("source") or ""), str(job.get("source_id") or ""),
+             str(job.get("url") or ""), str(job.get("title") or ""), str(job.get("location") or ""),
+             now, now),
+        )
+
+    def get_variants(self, job_id: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT source, source_id, url, title, location, first_seen, last_seen "
+            "FROM job_variants WHERE job_id = ? ORDER BY first_seen ASC, id ASC", (job_id,)
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         row = self.conn.execute(
@@ -162,7 +212,11 @@ class Store:
             "FROM jobs j LEFT JOIN scores s ON s.job_id = j.id WHERE j.id = ?",
             (job_id,),
         ).fetchone()
-        return self._job_row(row) if row else None
+        if not row:
+            return None
+        job = self._job_row(row)
+        job["variants"] = self.get_variants(job_id)
+        return job
 
     def _job_row(self, row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
@@ -203,7 +257,8 @@ class Store:
         sql = (
             "SELECT j.*, s.score, s.verdict, s.reasons, s.gaps, s.scorer, s.scored_at, "
             "(SELECT id FROM applications a WHERE a.job_id = j.id ORDER BY a.id DESC LIMIT 1) AS application_id, "
-            "(SELECT status FROM applications a WHERE a.job_id = j.id ORDER BY a.id DESC LIMIT 1) AS application_status "
+            "(SELECT status FROM applications a WHERE a.job_id = j.id ORDER BY a.id DESC LIMIT 1) AS application_status, "
+            "(SELECT COUNT(*) FROM job_variants v WHERE v.job_id = j.id) AS variant_count "
             f"FROM jobs j LEFT JOIN scores s ON s.job_id = j.id {clause} "
             "ORDER BY COALESCE(s.score, 0) DESC, j.posted_at DESC, j.first_seen DESC LIMIT ? OFFSET ?"
         )
@@ -335,6 +390,7 @@ class Store:
             "SELECT status, COUNT(*) AS n FROM applications GROUP BY status").fetchall()}
         return {
             "jobs": jobs,
+            "variants": int(self.conn.execute("SELECT COUNT(*) FROM job_variants").fetchone()[0]),
             "scored": scored,
             "by_verdict": by_verdict,
             "applications": sum(by_status.values()),

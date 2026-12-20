@@ -123,3 +123,5 @@
 @media (max-width: 640px) {
   #hermes-job-search .js-header { flex-direction: column; }
 }
+#hermes-job-search .js-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+#hermes-job-search .js-input-num { width: 72px; padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(127, 127, 127, 0.35); background: transparent; color: inherit; font-size: 12.5px; }

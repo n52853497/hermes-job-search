@@ -39,6 +39,20 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"[ \t\r\f\v]+")
 
 
+def http_text(url: str, headers: dict[str, str] | None = None, timeout: int = DEFAULT_TIMEOUT) -> str:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": "*/*", **(headers or {})},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        raise SourceError(f"HTTP {exc.code} für {url}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise SourceError(f"{type(exc).__name__}: {exc}") from exc
+
+
 def strip_html(value: Any) -> str:
     if not value:
         return ""

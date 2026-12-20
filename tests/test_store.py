@@ -29,7 +29,9 @@ def test_upsert_is_idempotent_and_merges_cross_source(tmp_path):
 
 
 def test_fingerprint_ignores_case_and_punctuation():
-    assert job_fingerprint("Acme GmbH", "Data Engineer (m/w/d)") == job_fingerprint("acme gmbh", "data  engineer m w d")
+    assert job_fingerprint("Acme GmbH", "Data Engineer (m/w/d)") == job_fingerprint("acme gmbh", "Data Engineer")
+    assert job_fingerprint("Acme GmbH", "Data Engineer (w/m/d)") == job_fingerprint("ACME GMBH", "data engineer")
+    assert job_fingerprint("Acme GmbH", "Data Engineer (all genders)") == job_fingerprint("acme gmbh", "Data Engineer")
 
 
 def test_save_score_and_list_filters(tmp_path):

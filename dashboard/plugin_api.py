@@ -22,6 +22,7 @@ from hermes_job_search.config import data_home, db_path, load_config, profile_pa
 from hermes_job_search.cv_import import store_and_draft, write_profile  # noqa: E402
 from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
+from hermes_job_search.sources import AGGREGATOR_SOURCES, BOARD_SOURCES  # noqa: E402
 from hermes_job_search.store import STATUSES, Store  # noqa: E402
 
 router = APIRouter()
@@ -47,9 +48,9 @@ def overview() -> dict[str, Any]:
         "profile": {"present": profile is not None, "name": profile.name if profile else "",
                     "path": str(profile_path(home))},
         "sources": {
-            "greenhouse": list(sources.get("greenhouse") or []),
-            "ashby": list(sources.get("ashby") or []),
-            "lever": list(sources.get("lever") or []),
+            **{name: list(sources.get(name) or []) for name in BOARD_SOURCES},
+            **{name: {"enabled": bool((sources.get(name) or {}).get("enabled"))}
+               for name in AGGREGATOR_SOURCES},
             "arbeitsagentur": {"enabled": bool(ba.get("enabled")), "wo": ba.get("wo") or "",
                                "was": list(ba.get("was") or [])},
         },
@@ -126,6 +127,8 @@ def _profile_view(profile: Profile) -> dict[str, Any]:
         "skills": profile.skills,
         "locations": profile.locations,
         "remote_ok": profile.remote_ok,
+        "hybrid_ok": profile.hybrid_ok,
+        "radius_km": profile.radius_km,
         "experience": [{"title": e.title, "company": e.company, "period": e.period} for e in profile.experience],
         "education": profile.education,
         "languages": profile.languages,

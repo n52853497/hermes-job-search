@@ -21,7 +21,8 @@ Layout (headings are matched case-insensitively, German and English):
 
     ## Standorte
     - Hamburg
-    - remote: ja
+    - remote: ja        (ja/nein; "hybrid" setzt hybrid: ja)
+    - hybrid: ja
     - umkreis: 50
 
     ## Ausschluss
@@ -99,6 +100,7 @@ class Profile:
     skill_groups: list[tuple[str, list[str]]] = field(default_factory=list)
     locations: list[str] = field(default_factory=list)
     remote_ok: bool = False
+    hybrid_ok: bool = False
     radius_km: int | None = None
     excluded: list[str] = field(default_factory=list)
     summary: str = ""
@@ -154,6 +156,8 @@ def parse_profile(text: str) -> Profile:
     section: str | None = None
     current_exp: Experience | None = None
     summary_lines: list[str] = []
+    hybrid_flag: bool | None = None
+    remote_hybrid = False
 
     for raw_line in text.splitlines():
         line = raw_line.rstrip()
@@ -209,11 +213,17 @@ def parse_profile(text: str) -> Profile:
             body = stripped[2:].strip() if stripped.startswith(("-", "*")) else stripped
             if not body:
                 continue
-            if body.lower().startswith("remote"):
-                _, _, value = body.partition(":")
-                profile.remote_ok = value.strip().lower() in _TRUE
-            elif body.lower().startswith("umkreis"):
-                _, _, value = body.partition(":")
+            key, _, value = body.partition(":")
+            key = key.strip().lower()
+            value = value.strip().lower()
+            if key in {"remote", "homeoffice"}:
+                if "hybrid" in value:
+                    remote_hybrid = True
+                else:
+                    profile.remote_ok = value in _TRUE or value == ""
+            elif key == "hybrid":
+                hybrid_flag = value in _TRUE or value == ""
+            elif key == "umkreis":
                 m = re.search(r"\d+", value)
                 profile.radius_km = int(m.group(0)) if m else None
             elif body.lower() in _TRUE:
@@ -251,6 +261,7 @@ def parse_profile(text: str) -> Profile:
             summary_lines.append(stripped)
 
     profile.summary = "\n".join(summary_lines).strip()
+    profile.hybrid_ok = bool(hybrid_flag) if hybrid_flag is not None else remote_hybrid
     return profile
 
 
@@ -284,6 +295,7 @@ Vor- und Nachname
 ## Standorte
 - Hamburg
 - remote: ja
+- hybrid: ja
 - umkreis: 50
 
 ## Ausschluss

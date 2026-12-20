@@ -43,6 +43,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "max_pages": 1,
             "fetch_details": True,
         },
+        # Further company boards (slugs, like greenhouse/ashby/lever).
+        "smartrecruiters": [],
+        "personio": [],
+        "recruitee": [],
+        # Aggregators with public, no-key endpoints; enabled by default.
+        "arbeitnow": {"enabled": True, "max_pages": 2},
+        "remoteok": {"enabled": True},
+        "remotive": {"enabled": True},
+        "jobicy": {"enabled": True, "count": 100},
+        "weworkremotely": {"enabled": True},
+        # The Muse API sits behind Cloudflare and answers 403/404 to plain HTTP clients.
+        "themuse": {"enabled": False, "pages": 2},
+        "himalayas": {"enabled": True, "count": 100},
     },
     "scan": {
         # Keep only postings whose title matches a profile role or skill term.

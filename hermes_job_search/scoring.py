@@ -79,8 +79,11 @@ def score_job(job: dict[str, Any], profile: Any, lexicon: list[str] | None = Non
     location = str(job.get("location") or "")
     location_ok = False
     if remote is True:
-        location_ok = True
-        reasons.append("Posting ist remote")
+        if getattr(profile, "remote_ok", True) or getattr(profile, "hybrid_ok", False):
+            location_ok = True
+            reasons.append("Posting ist remote")
+        else:
+            reasons.append("Posting ist remote, Profil erlaubt kein Remote")
     elif location and any(contains(loc, location) or contains(location, loc) for loc in profile.locations):
         location_ok = True
         reasons.append(f"Standort passt: {location}")

@@ -1,9 +1,17 @@
 """Scan all configured sources into the local store.
 
 One call reports per source: how many postings were found, how many were new,
-how many were already known (cross-source duplicates included), how many were
-filtered out by the title filter, and any source errors. After storing, new
-postings get the deterministic baseline score.
+how many were already known (cross-source duplicates included), how many alternate
+places (variants) of a known posting were recorded, how many were filtered out by
+the title filter, and any source errors. After storing, new postings get the
+deterministic baseline score.
+
+Source families (see ``sources/__init__.py``):
+- company boards (greenhouse, ashby, lever, smartrecruiters, personio, recruitee)
+  take a list of slugs in ``config.sources.<name>``
+- aggregators (arbeitnow, remoteok, remotive, jobicy, weworkremotely, themuse,
+  himalayas) are on unless ``enabled`` is false
+- arbeitsagentur is opt-in via ``enabled``
 """
 
 from __future__ import annotations
@@ -16,9 +24,47 @@ from typing import Any
 from . import scoring
 from .config import data_home, db_path, load_config
 from .profile import Profile, load_profile
-from .sources import arbeitsagentur, ashby, greenhouse, lever
-from .sources.base import SourceError, http_json
+from .sources import (
+    AGGREGATOR_SOURCES,
+    BOARD_SOURCES,
+    SOURCES,
+    arbeitnow,
+    arbeitsagentur,
+    ashby,
+    greenhouse,
+    himalayas,
+    jobicy,
+    lever,
+    personio,
+    recruitee,
+    remoteok,
+    remotive,
+    smartrecruiters,
+    themuse,
+    weworkremotely,
+)
+from .sources.base import SourceError, http_json, http_text
 from .store import Store, now_iso
+
+BOARD_MODULES = {
+    "greenhouse": greenhouse,
+    "ashby": ashby,
+    "lever": lever,
+    "smartrecruiters": smartrecruiters,
+    "personio": personio,
+    "recruitee": recruitee,
+}
+AGGREGATOR_MODULES = {
+    "arbeitnow": arbeitnow,
+    "remoteok": remoteok,
+    "remotive": remotive,
+    "jobicy": jobicy,
+    "weworkremotely": weworkremotely,
+    "themuse": themuse,
+    "himalayas": himalayas,
+}
+# Sources that read plain text/XML feeds instead of JSON.
+TEXT_SOURCES = {"personio", "weworkremotely"}
 
 
 def _title_matches(title: str, profile: Profile) -> bool:
@@ -41,6 +87,10 @@ def score_unscored(store: Store, profile: Profile) -> int:
     return count
 
 
+def _empty_stats() -> dict[str, Any]:
+    return {"found": 0, "filtered": 0, "jobs": [], "errors": []}
+
+
 def _scan_ats(
     name: str,
     tokens: list[str],
@@ -49,7 +99,7 @@ def _scan_ats(
     scan_cfg: dict[str, Any],
     fetch: Callable[..., Any],
 ) -> dict[str, Any]:
-    stats: dict[str, Any] = {"found": 0, "filtered": 0, "jobs": [], "errors": []}
+    stats = _empty_stats()
     for token in tokens:
         try:
             jobs = search_fn(token, profile, scan_cfg, fetch=fetch)
@@ -65,12 +115,36 @@ def _scan_ats(
     return stats
 
 
+def _scan_aggregator(
+    name: str,
+    module: Any,
+    cfg: dict[str, Any],
+    profile: Profile,
+    scan_cfg: dict[str, Any],
+    fetch: Callable[..., Any],
+) -> dict[str, Any]:
+    stats = _empty_stats()
+    try:
+        jobs = module.search(profile, cfg, fetch=fetch)
+    except SourceError as exc:
+        stats["errors"].append(f"{name}: {exc}")
+        return stats
+    for job in jobs:
+        if scan_cfg.get("title_filter", True) and not _title_matches(job.get("title", ""), profile):
+            stats["filtered"] += 1
+            continue
+        stats["found"] += 1
+        stats["jobs"].append(job)
+    return stats
+
+
 def run_scan(
     home: Path | None = None,
     *,
     only: str | None = None,
     fetch: Callable[..., Any] = http_json,
     detail_fetch: Callable[..., Any] = http_json,
+    text_fetch: Callable[..., Any] = http_text,
     store: Store | None = None,
     profile: Profile | None = None,
     config: dict[str, Any] | None = None,
@@ -82,34 +156,39 @@ def run_scan(
     own_store = store is None
     store = store or Store(db_path(home))
 
+    if only and only not in SOURCES:
+        raise ValueError(f"unknown source {only!r}; expected one of {', '.join(SOURCES)}")
+
     sources_cfg = config.get("sources") or {}
     scan_cfg = dict(config.get("scan") or {})
-    wanted = {only} if only else {"greenhouse", "ashby", "lever", "arbeitsagentur"}
+    wanted = {only} if only else set(SOURCES)
 
     report: dict[str, Any] = {
         "started_at": now_iso(),
         "sources": {},
         "new": 0,
         "duplicates": 0,
+        "variants": 0,
         "errors": [],
         "scored": 0,
         "detail_fetches": 0,
     }
 
     batches: dict[str, dict[str, Any]] = {}
-    if "greenhouse" in wanted and sources_cfg.get("greenhouse"):
-        batches["greenhouse"] = _scan_ats(
-            "greenhouse", list(sources_cfg["greenhouse"]), greenhouse.search, profile, scan_cfg, fetch)
-    if "ashby" in wanted and sources_cfg.get("ashby"):
-        batches["ashby"] = _scan_ats(
-            "ashby", list(sources_cfg["ashby"]), ashby.search, profile, scan_cfg, fetch)
-    if "lever" in wanted and sources_cfg.get("lever"):
-        batches["lever"] = _scan_ats(
-            "lever", list(sources_cfg["lever"]), lever.search, profile, scan_cfg, fetch)
+    for name in BOARD_SOURCES:
+        tokens = list(sources_cfg.get(name) or [])
+        if name in wanted and tokens:
+            fetcher = text_fetch if name in TEXT_SOURCES else fetch
+            batches[name] = _scan_ats(name, tokens, BOARD_MODULES[name].search, profile, scan_cfg, fetcher)
+    for name in AGGREGATOR_SOURCES:
+        cfg = dict(sources_cfg.get(name) or {})
+        if name in wanted and cfg.get("enabled"):
+            fetcher = text_fetch if name in TEXT_SOURCES else fetch
+            batches[name] = _scan_aggregator(name, AGGREGATOR_MODULES[name], cfg, profile, scan_cfg, fetcher)
 
     ba_cfg = dict(sources_cfg.get("arbeitsagentur") or {})
     if "arbeitsagentur" in wanted and ba_cfg.get("enabled"):
-        stats: dict[str, Any] = {"found": 0, "filtered": 0, "jobs": [], "errors": []}
+        stats = _empty_stats()
         try:
             jobs = arbeitsagentur.search(ba_cfg, profile, scan_cfg, fetch=fetch)
         except SourceError as exc:
@@ -125,7 +204,7 @@ def run_scan(
     detail_budget = 25
     for name, stats in batches.items():
         summary = {"found": stats["found"], "filtered": stats["filtered"], "new": 0,
-                   "duplicates": 0, "errors": list(stats["errors"])}
+                   "duplicates": 0, "variants": 0, "errors": list(stats["errors"])}
         for job in stats["jobs"]:
             try:
                 result = store.upsert_job(job)
@@ -151,6 +230,9 @@ def run_scan(
                 if result["duplicate"]:
                     summary["duplicates"] += 1
                     report["duplicates"] += 1
+                if result.get("variant"):
+                    summary["variants"] += 1
+                    report["variants"] += 1
         report["sources"][name] = summary
         report["errors"].extend(summary["errors"])
 

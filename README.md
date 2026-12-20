@@ -12,9 +12,17 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
 
 ## What it does
 
-- **Sources** — Greenhouse, Ashby and Lever public job boards (no auth), plus an
-  opt-in Bundesagentur für Arbeit search adapter (unofficial endpoint, see below).
-  ATS boards are filtered by title against your profile roles/skills.
+- **Sources** — 14 platforms across three families (details under *Platforms* below):
+  company boards Greenhouse, Ashby, Lever, SmartRecruiters, Personio, Recruitee
+  (slugs in `config.json`); no-config aggregators Arbeitnow, Remote OK, Remotive,
+  Jobicy, We Work Remotely, The Muse, Himalayas (on by default, `enabled: false`
+  turns one off); and an opt-in Bundesagentur für Arbeit adapter. Boards and
+  aggregators are filtered by title against your profile roles/skills.
+- **Variants** — the same posting often appears on several boards, sometimes with a
+  different title spelling (e.g. `(m/w/d)`). `job_fingerprint()` normalizes company +
+  title (case, punctuation, gender markers) so all of them map to one job; every
+  other board/URL is stored in `job_variants` and shown as „Varianten“ on the job
+  (dashboard, `job_search_get_job`, `show`). Duplicates never inflate the list.
 - **Scoring** — deterministic 1.0–5.0 baseline (half steps) from word-boundary
   matches against role, skills, location and exclusions, with a reason list and a
   skill-gap list. An agent may replace it with its own judgment; the score keeps
@@ -42,7 +50,7 @@ Everything lives under `$JOB_SEARCH_HOME` (default `~/.hermes/job-search`):
 ```
 profile.md      your facts — the source of truth, written by you or the agent
 config.json     sources and scan settings (created on first use)
-state.db        SQLite: jobs, scores, applications, meta (derived index)
+state.db        SQLite: jobs, scores, applications, job_variants, meta (derived index)
 documents/      generated resumes and cover letters
 cv/             uploaded CVs and their extracted text (<name>.txt)
 backups/        previous profile.md versions
@@ -50,7 +58,11 @@ backups/        previous profile.md versions
 
 `profile.md` is plain Markdown with the headings shown by
 `hermes-job-search profile --init` (name, contact, roles, skills, locations,
-exclusions, summary, experience, education, languages, projects). Nothing in it is
+exclusions, summary, experience, education, languages, projects). Under `## Standorte`
+work mode is set explicitly: `- remote: ja|nein` (or `remote: hybrid`), `- hybrid: ja|nein`,
+`- umkreis: 50`; the dashboard **Profil** tab has checkboxes for Remote/Hybrid and a
+field for the radius that write those lines for you. Remote postings only count as a
+location match when remote or hybrid is on. Nothing in it is
 ever invented; scoring and documents read only what is there. A CV import drafts it
 from the CV text by heuristics (contact, roles from job titles, skills, experience
 entries, education, languages) and prints what it could not fill — review before
@@ -83,6 +95,16 @@ $EDITOR ~/.hermes/job-search/profile.md
     "greenhouse": ["stripe"],
     "ashby": ["ramp"],
     "lever": ["leverdemo"],
+    "smartrecruiters": ["Bosch"],
+    "personio": ["meinfirma"],
+    "recruitee": ["meinefirma"],
+    "arbeitnow": {"enabled": true, "max_pages": 2},
+    "remoteok": {"enabled": true},
+    "remotive": {"enabled": true},
+    "jobicy": {"enabled": true, "count": 100},
+    "weworkremotely": {"enabled": true},
+    "themuse": {"enabled": false, "pages": 2},
+    "himalayas": {"enabled": true, "count": 100},
     "arbeitsagentur": {"enabled": false, "was": [], "wo": "", "umkreis": 25}
   },
   "scan": {"title_filter": true, "max_jobs_per_board": 200},
@@ -92,7 +114,30 @@ $EDITOR ~/.hermes/job-search/profile.md
 ```
 
 Tokens are the board slugs in the public URLs: `boards.greenhouse.io/<token>`,
-`jobs.ashbyhq.com/<org>`, `jobs.lever.co/<company>`.
+`jobs.ashbyhq.com/<org>`, `jobs.lever.co/<company>`, `jobs.smartrecruiters.com/<slug>`,
+`<slug>.jobs.personio.de`, `<slug>.recruitee.com`.
+
+### Platforms
+
+| Platform | Kind | Needs | Notes |
+|---|---|---|---|
+| Greenhouse | board API | slug(s) | `sources.greenhouse` |
+| Ashby | board API | slug(s) | `sources.ashby` |
+| Lever | board API | slug(s) | `sources.lever` |
+| SmartRecruiters | board API | slug(s) | `sources.smartrecruiters` |
+| Personio | XML feed | slug(s) | `sources.personio` |
+| Recruitee | board API | slug(s) | `sources.recruitee` |
+| Arbeitnow | aggregator | – | German board, pages up to `max_pages` |
+| Remote OK | aggregator | – | remote only |
+| Remotive | aggregator | – | remote only |
+| Jobicy | aggregator | – | remote only |
+| We Work Remotely | RSS | – | remote only |
+| The Muse | aggregator | – | off by default: Cloudflare blocks plain clients (403/404) |
+| Himalayas | aggregator | – | remote only |
+| Bundesagentur für Arbeit | search API | opt-in | unofficial, see below |
+
+All endpoints are public and unauthenticated; nothing is scraped. LinkedIn, Xing,
+StepStone and Indeed have no public API and are intentionally not included.
 
 ## CLI
 

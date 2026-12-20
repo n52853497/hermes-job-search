@@ -37,6 +37,39 @@
     return res.json();
   }
 
+  const SRC_LABEL = {
+    greenhouse: "Greenhouse", ashby: "Ashby", lever: "Lever", smartrecruiters: "SmartRecruiters",
+    personio: "Personio", recruitee: "Recruitee", arbeitsagentur: "Bundesagentur",
+    arbeitnow: "Arbeitnow", remoteok: "Remote OK", remotive: "Remotive", jobicy: "Jobicy",
+    weworkremotely: "We Work Remotely", themuse: "The Muse", himalayas: "Himalayas",
+  };
+
+  function setStandortOption(markdown, key, value) {
+    const lines = String(markdown || "").split("\n");
+    const headRe = /^##\s+(standorte|locations)\s*$/i;
+    let start = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (headRe.test(lines[i].trim())) { start = i; break; }
+    }
+    const entry = "- " + key + ": " + value;
+    if (start === -1) {
+      const base = String(markdown || "").replace(/\s*$/, "");
+      return (base ? base + "\n\n" : "") + "## Standorte\n" + entry + "\n";
+    }
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+      if (/^#{1,2}\s+/.test(lines[i].trim())) { end = i; break; }
+    }
+    const keyRe = new RegExp("^\\s*-?\\s*" + key + "\\s*:", "i");
+    let idx = -1;
+    for (let i = start + 1; i < end; i++) {
+      if (keyRe.test(lines[i])) { idx = i; break; }
+    }
+    if (idx >= 0) lines[idx] = entry;
+    else lines.splice(end, 0, entry);
+    return lines.join("\n");
+  }
+
   function ScoreBadge(props) {
     const score = props.score;
     if (score === null || score === undefined) {
@@ -68,7 +101,8 @@
         h("div", { className: "js-job-main", key: "main" }, [
           h("div", { className: "js-job-title", key: "t" }, job.title || "(ohne Titel)"),
           h("div", { className: "js-job-meta", key: "m" },
-            [job.company, job.location, job.source, job.posted_at].filter(Boolean).join(" · ")),
+            [job.company, job.location, job.source, job.posted_at,
+             job.variant_count ? "+" + job.variant_count + " Varianten" : ""].filter(Boolean).join(" · ")),
         ]),
         status ? h("span", { className: "js-status js-status-" + status, key: "status" },
           STATUS_LABEL[status] || status) : null,
@@ -87,6 +121,16 @@
         ]) : null,
         h("div", { className: "js-detail-row", key: "scorer" },
           "Bewertung: " + (job.scorer || "-") + " · " + (job.scored_at || "")),
+        (detail.variants && detail.variants.length) ? h("div", { className: "js-detail-row", key: "variants" }, [
+          h("strong", { key: "t" }, "Varianten (" + detail.variants.length + "): "),
+          ...detail.variants.map(function (v, i) {
+            const label = [v.source, v.title, v.location].filter(Boolean).join(" · ") || v.url;
+            return v.url
+              ? h("a", { key: i, className: "js-link", href: v.url, target: "_blank", rel: "noreferrer" },
+                (v.source || "Quelle") + " ↗")
+              : h("span", { key: i, className: "js-muted" }, label);
+          }),
+        ]) : null,
         h("pre", { className: "js-desc", key: "desc" }, detail.description || "(keine Beschreibung gespeichert)"),
         h("div", { className: "js-actions", key: "actions" }, [
           h("select", {
@@ -273,10 +317,46 @@
         disabled: busy || cvBusy,
         onChange: function (e) { setProfileMd(e.target.value); setProfileDirty(true); },
       });
+      const setStandort = function (key, value) {
+        setProfileMd(setStandortOption(profileMd || "", key, value));
+        setProfileDirty(true);
+      };
+      const md = profileMd || "";
+      const remoteFlag = /^\s*-\s*(?:remote|homeoffice)\s*:\s*(ja|yes|true|j|1)\s*$/im.test(md);
+      const hybridFlag = /^\s*-\s*hybrid\s*:\s*(ja|yes|true|j|1)\s*$/im.test(md);
+      const radiusMatch = /^\s*-\s*umkreis\s*:\s*(\d+)/im.exec(md);
+      const workModeRow = h("div", { className: "js-profile-actions", key: "workmode" }, [
+        h("label", { className: "js-check", key: "remote" }, [
+          h("input", {
+            type: "checkbox", key: "i", checked: remoteFlag, disabled: busy || cvBusy,
+            onChange: function (e) { setStandort("remote", e.target.checked ? "ja" : "nein"); },
+          }),
+          h("span", { key: "s" }, "Remote"),
+        ]),
+        h("label", { className: "js-check", key: "hybrid" }, [
+          h("input", {
+            type: "checkbox", key: "i", checked: hybridFlag, disabled: busy || cvBusy,
+            onChange: function (e) { setStandort("hybrid", e.target.checked ? "ja" : "nein"); },
+          }),
+          h("span", { key: "s" }, "Hybrid"),
+        ]),
+        h("label", { className: "js-check", key: "radius" }, [
+          h("span", { key: "s" }, "Umkreis km"),
+          h("input", {
+            key: "i", className: "js-input js-input-num", type: "number", min: "0", max: "500",
+            value: radiusMatch ? radiusMatch[1] : "", disabled: busy || cvBusy,
+            onChange: function (e) {
+              const v = String(e.target.value || "").replace(/[^\d]/g, "");
+              setStandort("umkreis", v || "0");
+            },
+          }),
+        ]),
+      ]);
       return h("div", { className: "js-profile" }, [
         h("p", { className: "js-muted", key: "hint" },
           "Profil markdown (profile.md). Speichern validiert die Struktur; die vorige Fassung wird gesichert. " +
           "Lebenslauf hochladen (PDF/DOCX/TXT) erzeugt einen Entwurf, der vor dem Speichern zu prüfen ist."),
+        workModeRow,
         h("div", { className: "js-profile-actions", key: "actions" }, [
           h("label", { className: "js-btn", key: "cv", htmlFor: "js-cv-file" },
             cvBusy ? "lese Lebenslauf …" : "Lebenslauf hochladen"),
@@ -371,19 +451,21 @@
     function renderScanPanel() {
       const src = overview ? overview.sources : null;
       if (!src) return null;
-      const items = [
-        ["greenhouse", "Greenhouse", src.greenhouse.length ? src.greenhouse.join(", ") : "–"],
-        ["ashby", "Ashby", src.ashby.length ? src.ashby.join(", ") : "–"],
-        ["lever", "Lever", src.lever.length ? src.lever.join(", ") : "–"],
-        ["arbeitsagentur", "Bundesagentur", src.arbeitsagentur.enabled ? "aktiv" : "aus (Standard)"],
-      ];
+      const items = Object.keys(SRC_LABEL).filter(function (k) { return src[k] !== undefined; })
+        .map(function (k) {
+          const v = src[k];
+          if (Array.isArray(v)) {
+            return [k, SRC_LABEL[k], v.length ? v.join(", ") : "–", v.length > 0];
+          }
+          return [k, SRC_LABEL[k], v.enabled ? "aktiv" : "aus", !!v.enabled];
+        });
       return h("div", { className: "js-scan" }, [
         h("table", { className: "js-table", key: "t" }, h("tbody", {}, items.map(function (row) {
           return h("tr", { key: row[0] }, [
             h("td", { key: "n" }, row[1]),
             h("td", { key: "v" }, row[2]),
             h("td", { key: "a" }, h("button", {
-              className: "js-btn", disabled: busy || row[2] === "–",
+              className: "js-btn", disabled: busy || !row[3],
               onClick: function () { scan(row[0]); },
             }, "scannen")),
           ]);
