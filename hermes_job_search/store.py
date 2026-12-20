@@ -86,7 +86,27 @@ CREATE TABLE IF NOT EXISTS job_variants (
     UNIQUE(job_id, source, source_id, url)
 );
 CREATE INDEX IF NOT EXISTS idx_job_variants_job ON job_variants(job_id);
+
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE,
+    language TEXT NOT NULL DEFAULT 'de',
+    to_addr TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    cover_letter INTEGER NOT NULL DEFAULT 0,
+    docs_dir TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    approved_at TEXT,
+    sent_at TEXT,
+    error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_drafts_status ON drafts(status);
 """
+
+DRAFT_STATUSES = ["draft", "approved", "sent", "failed"]
 
 
 def now_iso() -> str:
@@ -362,6 +382,96 @@ class Store:
             (day,),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    # -- application drafts (resume + letter + email) ---------------------
+
+    def get_draft(self, draft_id: int) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT d.*, j.title, j.company, j.url, j.location, j.source, s.score "
+            "FROM drafts d JOIN jobs j ON j.id = d.job_id "
+            "LEFT JOIN scores s ON s.job_id = j.id WHERE d.id = ?", (draft_id,)).fetchone()
+        return dict(row) if row else None
+
+    def get_draft_for_job(self, job_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute("SELECT id FROM drafts WHERE job_id = ?", (job_id,)).fetchone()
+        return self.get_draft(int(row["id"])) if row else None
+
+    def list_drafts(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT d.*, j.title, j.company, j.url, j.location, j.source, s.score "
+            "FROM drafts d JOIN jobs j ON j.id = d.job_id "
+            "LEFT JOIN scores s ON s.job_id = j.id "
+            "ORDER BY CASE d.status WHEN 'approved' THEN 0 WHEN 'draft' THEN 1 "
+            "WHEN 'failed' THEN 2 ELSE 3 END, d.updated_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def upsert_draft(self, job_id: str, *, to_addr: str = "", subject: str = "", body: str = "",
+                     language: str = "de", cover_letter: bool = False,
+                     docs_dir: str = "") -> dict[str, Any]:
+        """Create the draft for a job or replace its content (status back to draft)."""
+        if not self.get_job(job_id):
+            raise KeyError(f"unknown job {job_id!r}")
+        stamp = now_iso()
+        existing = self.conn.execute("SELECT * FROM drafts WHERE job_id = ?", (job_id,)).fetchone()
+        if existing:
+            if existing["status"] == "sent":
+                raise ValueError("Entwurf wurde bereits gesendet")
+            self.conn.execute(
+                "UPDATE drafts SET language = ?, to_addr = ?, subject = ?, body = ?, "
+                "cover_letter = ?, docs_dir = ?, status = 'draft', approved_at = NULL, "
+                "error = '', updated_at = ? WHERE id = ?",
+                (language, to_addr, subject, body, int(bool(cover_letter)), docs_dir, stamp,
+                 existing["id"]),
+            )
+            draft_id = int(existing["id"])
+        else:
+            cur = self.conn.execute(
+                "INSERT INTO drafts (job_id, language, to_addr, subject, body, cover_letter, "
+                "docs_dir, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)",
+                (job_id, language, to_addr, subject, body, int(bool(cover_letter)), docs_dir,
+                 stamp, stamp),
+            )
+            draft_id = int(cur.lastrowid)
+        self.conn.commit()
+        return self.get_draft(draft_id)
+
+    def update_draft(self, draft_id: int, *, to_addr: str | None = None,
+                     subject: str | None = None, body: str | None = None) -> dict[str, Any]:
+        draft = self.get_draft(draft_id)
+        if not draft:
+            raise KeyError(f"unknown draft {draft_id}")
+        if draft["status"] == "sent":
+            raise ValueError("Entwurf wurde bereits gesendet")
+        stamp = now_iso()
+        self.conn.execute(
+            "UPDATE drafts SET to_addr = ?, subject = ?, body = ?, status = 'draft', "
+            "approved_at = NULL, error = '', updated_at = ? WHERE id = ?",
+            (to_addr if to_addr is not None else draft["to_addr"],
+             subject if subject is not None else draft["subject"],
+             body if body is not None else draft["body"], stamp, draft_id),
+        )
+        self.conn.commit()
+        return self.get_draft(draft_id)
+
+    def set_draft_status(self, draft_id: int, status: str, error: str = "") -> dict[str, Any]:
+        if status not in DRAFT_STATUSES:
+            raise ValueError(f"unknown draft status {status!r}; expected one of {DRAFT_STATUSES}")
+        draft = self.get_draft(draft_id)
+        if not draft:
+            raise KeyError(f"unknown draft {draft_id}")
+        stamp = now_iso()
+        approved_at = draft["approved_at"] if draft["approved_at"] else None
+        sent_at = draft["sent_at"]
+        if status == "approved":
+            approved_at = approved_at or stamp
+        if status == "sent":
+            sent_at = stamp
+        self.conn.execute(
+            "UPDATE drafts SET status = ?, error = ?, approved_at = ?, sent_at = ?, updated_at = ? "
+            "WHERE id = ?", (status, error, approved_at, sent_at, stamp, draft_id),
+        )
+        self.conn.commit()
+        return self.get_draft(draft_id)
 
     # -- meta -------------------------------------------------------------
 

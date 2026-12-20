@@ -16,6 +16,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from fastapi import APIRouter, HTTPException, Request  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 from hermes_job_search.config import (  # noqa: E402
@@ -23,10 +24,20 @@ from hermes_job_search.config import (  # noqa: E402
     db_path,
     load_config,
     profile_path,
+    read_raw_config,
     set_source_enabled,
+    write_raw_config,
 )
 from hermes_job_search.cv_import import store_and_draft, write_profile  # noqa: E402
 from hermes_job_search.documents import cover_letter_requested, generate_documents  # noqa: E402
+from hermes_job_search.drafts import (  # noqa: E402
+    DraftError,
+    approve_draft,
+    create_draft,
+    draft_file,
+    send_draft,
+)
+from hermes_job_search.mail import MailError, smtp_status  # noqa: E402
 from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
 from hermes_job_search.sources import AGGREGATOR_SOURCES, BOARD_SOURCES  # noqa: E402
@@ -241,3 +252,169 @@ async def import_cv(request: Request, filename: str = "") -> dict[str, Any]:
         return store_and_draft(data_home(), filename, raw)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+# -- application drafts: resume + letter + e-mail, approve, send -----------
+
+def _company_exists(home: Path) -> bool:
+    return profile_path(home).exists()
+
+
+def _draft_view(draft: dict[str, Any] | None) -> dict[str, Any] | None:
+    if draft is None:
+        return None
+    folder = Path(draft.get("docs_dir") or "")
+    draft = dict(draft)
+    draft["files"] = {
+        "resume_pdf": (folder / "resume.pdf").exists(),
+        "cover_letter_pdf": bool(draft.get("cover_letter")) and (folder / "cover_letter.pdf").exists(),
+    }
+    return draft
+
+
+@router.get("/drafts")
+def drafts() -> dict[str, Any]:
+    home = data_home()
+    with _store() as store:
+        items = [_draft_view(d) for d in store.list_drafts()]
+        candidates = [dict(row) for row in store.conn.execute(
+            "SELECT j.id, j.title, j.company, j.location, s.score FROM jobs j "
+            "JOIN scores s ON s.job_id = j.id WHERE s.score >= 3 "
+            "AND j.id NOT IN (SELECT job_id FROM drafts) "
+            "ORDER BY s.score DESC, j.first_seen DESC LIMIT 8").fetchall()]
+    cfg = load_config(home)
+    return {
+        "drafts": items,
+        "candidates": candidates,
+        "smtp": smtp_status(home),
+        "auto_send_after_approve": bool((cfg.get("drafts") or {}).get("auto_send_after_approve")),
+        "language": (cfg.get("documents") or {}).get("language") or "de",
+    }
+
+
+class DraftCreate(BaseModel):
+    job_id: str
+    language: str | None = None
+    cover_letter: bool | None = None
+
+
+@router.post("/drafts")
+def draft_create(req: DraftCreate) -> dict[str, Any]:
+    home = data_home()
+    if not _company_exists(home):
+        raise HTTPException(400, "no profile.md")
+    try:
+        with _store() as store:
+            created = create_draft(home, store, req.job_id, language=req.language,
+                                   cover_letter=req.cover_letter)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _draft_view(created) or {}
+
+
+class DraftUpdate(BaseModel):
+    to_addr: str | None = None
+    subject: str | None = None
+    body: str | None = None
+
+
+@router.patch("/drafts/{draft_id}")
+def draft_update(draft_id: int, req: DraftUpdate) -> dict[str, Any]:
+    with _store() as store:
+        try:
+            updated = store.update_draft(draft_id, to_addr=req.to_addr, subject=req.subject,
+                                         body=req.body)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    return _draft_view(updated) or {}
+
+
+class DraftApprove(BaseModel):
+    auto_send: bool | None = None
+
+
+@router.post("/drafts/{draft_id}/approve")
+def draft_approve(draft_id: int, req: DraftApprove | None = None) -> dict[str, Any]:
+    req = req or DraftApprove()
+    home = data_home()
+    try:
+        with _store() as store:
+            result = approve_draft(home, store, draft_id, auto_send=req.auto_send)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except DraftError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _draft_view(result) or {}
+
+
+@router.post("/drafts/{draft_id}/send")
+def draft_send(draft_id: int) -> dict[str, Any]:
+    home = data_home()
+    try:
+        with _store() as store:
+            result = send_draft(home, store, draft_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except DraftError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except MailError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _draft_view(result) or {}
+
+
+class DraftRegenerate(BaseModel):
+    language: str | None = None
+    cover_letter: bool | None = None
+
+
+@router.post("/drafts/{draft_id}/regenerate")
+def draft_regenerate(draft_id: int, req: DraftRegenerate | None = None) -> dict[str, Any]:
+    req = req or DraftRegenerate()
+    home = data_home()
+    with _store() as store:
+        draft = store.get_draft(draft_id)
+        if not draft:
+            raise HTTPException(404, "unbekannter Entwurf")
+        try:
+            result = create_draft(
+                home, store, draft["job_id"],
+                language=req.language if req.language is not None else draft["language"],
+                cover_letter=(req.cover_letter if req.cover_letter is not None
+                              else bool(draft["cover_letter"])),
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+    return _draft_view(result) or {}
+
+
+@router.get("/drafts/{draft_id}/file/{name}")
+def draft_file_download(draft_id: int, name: str) -> FileResponse:
+    with _store() as store:
+        draft = store.get_draft(draft_id)
+    if not draft:
+        raise HTTPException(404, "unbekannter Entwurf")
+    try:
+        path = draft_file(draft, name)
+    except DraftError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    media = {"pdf": "application/pdf", "md": "text/markdown", "html": "text/html"}
+    return FileResponse(str(path), media_type=media.get(path.suffix.lstrip("."), "application/octet-stream"),
+                        filename=name)
+
+
+class DraftSettings(BaseModel):
+    auto_send_after_approve: bool
+
+
+@router.post("/drafts/settings")
+def draft_settings(req: DraftSettings) -> dict[str, Any]:
+    home = data_home()
+    raw = read_raw_config(home)
+    section = raw.setdefault("drafts", {})
+    section["auto_send_after_approve"] = bool(req.auto_send_after_approve)
+    write_raw_config(home, raw)
+    return {"ok": True, "auto_send_after_approve": req.auto_send_after_approve}

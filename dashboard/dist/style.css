@@ -126,3 +126,38 @@
 #hermes-job-search .js-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
 #hermes-job-search .js-input-num { width: 72px; padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(127, 127, 127, 0.35); background: transparent; color: inherit; font-size: 12.5px; }
 #hermes-job-search .js-scan td .js-btn + .js-btn { margin-left: 6px; }
+
+#hermes-job-search .js-drafts { display: flex; flex-direction: column; gap: 12px; }
+#hermes-job-search .js-draft {
+  border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 10px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+#hermes-job-search .js-draft-approved { border-color: rgba(56, 132, 255, 0.55); }
+#hermes-job-search .js-draft-failed { border-color: rgba(220, 60, 60, 0.55); }
+#hermes-job-search .js-draft-sent { opacity: 0.85; }
+#hermes-job-search .js-draft-head { display: flex; gap: 10px; align-items: center; }
+#hermes-job-search .js-draft-badge {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid rgba(127, 127, 127, 0.4);
+}
+#hermes-job-search .js-draft-badge-approved { border-color: rgba(56, 132, 255, 0.6); color: rgba(56, 132, 255, 0.95); }
+#hermes-job-search .js-draft-badge-sent { border-color: rgba(40, 170, 90, 0.6); color: rgba(40, 170, 90, 0.95); }
+#hermes-job-search .js-draft-badge-failed { border-color: rgba(220, 60, 60, 0.6); color: rgba(220, 60, 60, 0.95); }
+#hermes-job-search .js-draft-docs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12.5px; }
+#hermes-job-search .js-draft-settings { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
+#hermes-job-search .js-candidates {
+  border: 1px dashed rgba(127, 127, 127, 0.4); border-radius: 10px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+#hermes-job-search .js-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+#hermes-job-search .js-field > span { opacity: 0.7; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+#hermes-job-search .js-field .js-input {
+  width: 100%; box-sizing: border-box; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35); background: transparent; color: inherit; font-size: 13px;
+}
+#hermes-job-search .js-draft-body { min-height: 220px; }
+#hermes-job-search .js-btn-link {
+  background: none; border: none; padding: 0; color: inherit; text-decoration: underline;
+  opacity: 0.9; font-size: 12.5px;
+}
+#hermes-job-search .js-btn-link:disabled { opacity: 0.4; cursor: default; }

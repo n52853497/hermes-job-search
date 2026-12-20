@@ -44,6 +44,16 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   on the CLI). Dashboard: expand a job, click "Lebenslauf [ + Anschreiben] erzeugen";
   files land in `documents/<company>-<title>-<id>/<lang>/`. Output: Markdown,
   self-contained HTML and a text PDF.
+- **Application drafts & sending (optional)** — the dashboard tab *Entwürfe* holds one
+  draft per posting: tailored resume PDF, cover letter PDF (only when the posting asks
+  for one), and an editable e-mail (recipient = the first address the posting names,
+  subject and text built from profile facts only). Flow: create from a posting →
+  edit → *Freigeben* → *Senden*; editing resets an approval to draft, and sending
+  switches the tracker to `applied`. Sending needs a local `~/.hermes/job-search/smtp.json`
+  (`host, port, username, password, from, starttls`, mode 600); it never lands in the
+  repo or in error messages. Setting *Nach Freigabe automatisch senden*
+  (`drafts.auto_send_after_approve` in `config.json`) sends right after approval.
+  Nothing is ever sent without the approve step, and sent drafts are frozen.
   Language is selectable (`de`/`en`): default from `config.json` (`documents.language`),
   overridable per call (`language=` on the tool, `--lang` on the CLI). Nothing is sent —
   sending stays manual.

@@ -79,6 +79,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Default language for generated resume and cover letter: "de" or "en".
         "language": "de",
     },
+    "drafts": {
+        # Send immediately when a draft is approved (needs smtp.json in the data home).
+        "auto_send_after_approve": False,
+    },
 }
 
 
