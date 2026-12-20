@@ -1,0 +1,11 @@
+{
+  "name": "hermes-job-search",
+  "label": "Job Search",
+  "description": "Local job search: scanned postings, scores, applications and follow-ups",
+  "icon": "Briefcase",
+  "version": "0.1.0",
+  "tab": {"path": "/job-search", "position": "after:skills"},
+  "entry": "dist/index.js",
+  "css": "dist/style.css",
+  "api": "plugin_api.py"
+}

@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+
+import pytest
+
+from hermes_job_search.store import Store
+
+fastapi = pytest.importorskip("fastapi")
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+
+def make_client(module):
+    app = FastAPI()
+    app.include_router(module.router, prefix="/api/plugins/hermes-job-search")
+    return TestClient(app)
+
+
+def load_plugin_api():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "dashboard" / "plugin_api.py"
+    spec = importlib.util.spec_from_file_location("hermes_job_search_dashboard_api", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_overview_empty(profile_home):
+    module = load_plugin_api()
+    client = make_client(module)
+    res = client.get("/api/plugins/hermes-job-search/overview")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["stats"]["jobs"] == 0
+    assert body["profile"]["present"] is True
+    assert body["statuses"] == ["saved", "draft", "applied", "interview", "offer", "rejected", "withdrawn"]
+
+
+def test_job_detail_track_and_jobs_list(profile_home):
+    module = load_plugin_api()
+    store = Store(profile_home / "state.db")
+    jid = store.upsert_job({
+        "source": "greenhouse", "source_id": "1", "url": "https://x/1", "title": "Data Engineer",
+        "company": "Acme", "description": "Python",
+    })["id"]
+    store.save_score(jid, 4.5, "apply", ["passt"], [], "rules")
+    store.close()
+
+    client = make_client(module)
+    base = "/api/plugins/hermes-job-search"
+
+    jobs = client.get(f"{base}/jobs?min_score=4").json()
+    assert jobs["count"] == 1 and jobs["jobs"][0]["id"] == jid
+
+    detail = client.get(f"{base}/job/{jid}")
+    assert detail.status_code == 200 and detail.json()["company"] == "Acme"
+    assert client.get(f"{base}/job/missing").status_code == 404
+
+    tracked = client.post(f"{base}/track", json={"job_id": jid, "status": "applied"})
+    assert tracked.status_code == 200
+    app = tracked.json()["application"]
+    assert app["status"] == "applied" and app["next_followup_at"]
+
+    updated = client.post(f"{base}/track", json={"application_id": app["id"], "status": "rejected"})
+    assert updated.json()["application"]["next_followup_at"] is None
+
+    bad = client.post(f"{base}/track", json={"job_id": jid, "status": "nonsense"})
+    assert bad.status_code == 400
+
+
+def test_scan_endpoint_uses_run_scan(profile_home, monkeypatch):
+    module = load_plugin_api()
+    seen = {}
+
+    def fake_run_scan(home, only=None):
+        seen["only"] = only
+        return {"new": 1, "scored": 1, "errors": [], "sources": {}}
+
+    monkeypatch.setattr(module, "run_scan", fake_run_scan)
+    client = make_client(module)
+    res = client.post("/api/plugins/hermes-job-search/scan?source=ashby")
+    assert res.status_code == 200 and res.json()["new"] == 1
+    assert seen["only"] == "ashby"
+
+
+def test_scan_endpoint_refuses_without_profile(home):
+    module = load_plugin_api()
+    client = make_client(module)
+    res = client.post("/api/plugins/hermes-job-search/scan")
+    assert res.status_code == 400

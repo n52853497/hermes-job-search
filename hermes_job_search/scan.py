@@ -1,0 +1,167 @@
+"""Scan all configured sources into the local store.
+
+One call reports per source: how many postings were found, how many were new,
+how many were already known (cross-source duplicates included), how many were
+filtered out by the title filter, and any source errors. After storing, new
+postings get the deterministic baseline score.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from . import scoring
+from .config import data_home, db_path, load_config
+from .profile import Profile, load_profile
+from .sources import arbeitsagentur, ashby, greenhouse, lever
+from .sources.base import SourceError, http_json
+from .store import Store, now_iso
+
+
+def _title_matches(title: str, profile: Profile) -> bool:
+    terms = profile.all_terms()
+    if not terms:
+        return True
+    return any(scoring.contains(term, title) for term in terms)
+
+
+def score_unscored(store: Store, profile: Profile) -> int:
+    """Compute the deterministic baseline for every job that has no score yet."""
+    rows = store.list_jobs(unscored=True, limit=10000)
+    count = 0
+    for job in rows:
+        full = store.get_job(job["id"]) or job
+        result = scoring.score_job(full, profile)
+        store.save_score(job["id"], result["score"], result["verdict"], result["reasons"],
+                         result["gaps"], scorer="rules")
+        count += 1
+    return count
+
+
+def _scan_ats(
+    name: str,
+    tokens: list[str],
+    search_fn: Callable[..., list[dict[str, Any]]],
+    profile: Profile,
+    scan_cfg: dict[str, Any],
+    fetch: Callable[..., Any],
+) -> dict[str, Any]:
+    stats: dict[str, Any] = {"found": 0, "filtered": 0, "jobs": [], "errors": []}
+    for token in tokens:
+        try:
+            jobs = search_fn(token, profile, scan_cfg, fetch=fetch)
+        except SourceError as exc:
+            stats["errors"].append(f"{name}/{token}: {exc}")
+            continue
+        for job in jobs:
+            if scan_cfg.get("title_filter", True) and not _title_matches(job.get("title", ""), profile):
+                stats["filtered"] += 1
+                continue
+            stats["found"] += 1
+            stats["jobs"].append(job)
+    return stats
+
+
+def run_scan(
+    home: Path | None = None,
+    *,
+    only: str | None = None,
+    fetch: Callable[..., Any] = http_json,
+    detail_fetch: Callable[..., Any] = http_json,
+    store: Store | None = None,
+    profile: Profile | None = None,
+    config: dict[str, Any] | None = None,
+    score_new: bool = True,
+) -> dict[str, Any]:
+    home = Path(home) if home else data_home()
+    config = config or load_config(home)
+    profile = profile if profile is not None else (load_profile(home) or Profile())
+    own_store = store is None
+    store = store or Store(db_path(home))
+
+    sources_cfg = config.get("sources") or {}
+    scan_cfg = dict(config.get("scan") or {})
+    wanted = {only} if only else {"greenhouse", "ashby", "lever", "arbeitsagentur"}
+
+    report: dict[str, Any] = {
+        "started_at": now_iso(),
+        "sources": {},
+        "new": 0,
+        "duplicates": 0,
+        "errors": [],
+        "scored": 0,
+        "detail_fetches": 0,
+    }
+
+    batches: dict[str, dict[str, Any]] = {}
+    if "greenhouse" in wanted and sources_cfg.get("greenhouse"):
+        batches["greenhouse"] = _scan_ats(
+            "greenhouse", list(sources_cfg["greenhouse"]), greenhouse.search, profile, scan_cfg, fetch)
+    if "ashby" in wanted and sources_cfg.get("ashby"):
+        batches["ashby"] = _scan_ats(
+            "ashby", list(sources_cfg["ashby"]), ashby.search, profile, scan_cfg, fetch)
+    if "lever" in wanted and sources_cfg.get("lever"):
+        batches["lever"] = _scan_ats(
+            "lever", list(sources_cfg["lever"]), lever.search, profile, scan_cfg, fetch)
+
+    ba_cfg = dict(sources_cfg.get("arbeitsagentur") or {})
+    if "arbeitsagentur" in wanted and ba_cfg.get("enabled"):
+        stats: dict[str, Any] = {"found": 0, "filtered": 0, "jobs": [], "errors": []}
+        try:
+            jobs = arbeitsagentur.search(ba_cfg, profile, scan_cfg, fetch=fetch)
+        except SourceError as exc:
+            stats["errors"].append(f"arbeitsagentur: {exc}")
+            jobs = []
+        for job in jobs:
+            # The BA search already filters by keyword; no title filter here.
+            stats["found"] += 1
+            stats["jobs"].append(job)
+        stats["_fetch_details"] = bool(ba_cfg.get("fetch_details", True))
+        batches["arbeitsagentur"] = stats
+
+    detail_budget = 25
+    for name, stats in batches.items():
+        summary = {"found": stats["found"], "filtered": stats["filtered"], "new": 0,
+                   "duplicates": 0, "errors": list(stats["errors"])}
+        for job in stats["jobs"]:
+            try:
+                result = store.upsert_job(job)
+            except Exception as exc:  # one bad row must not kill the run
+                summary["errors"].append(f"{name}: {type(exc).__name__}: {exc}")
+                continue
+            if result["created"]:
+                summary["new"] += 1
+                report["new"] += 1
+                if (name == "arbeitsagentur" and stats.get("_fetch_details")
+                        and detail_budget > 0 and job.get("source_id")):
+                    detail_budget -= 1
+                    try:
+                        text = arbeitsagentur.detail(job["source_id"], fetch=detail_fetch)
+                        report["detail_fetches"] += 1
+                        if text:
+                            store.conn.execute("UPDATE jobs SET description = ? WHERE id = ?",
+                                               (text, result["id"]))
+                            store.conn.commit()
+                    except SourceError as exc:
+                        summary["errors"].append(f"arbeitsagentur detail {job['source_id']}: {exc}")
+            else:
+                if result["duplicate"]:
+                    summary["duplicates"] += 1
+                    report["duplicates"] += 1
+        report["sources"][name] = summary
+        report["errors"].extend(summary["errors"])
+
+    if score_new:
+        report["scored"] = score_unscored(store, profile)
+
+    report["finished_at"] = now_iso()
+    report["day"] = date.today().isoformat()
+    store.set_meta("last_scan", {k: v for k, v in report.items() if k != "sources"} | {
+        "sources": {name: {k: v for k, v in s.items() if k != "errors"} | {"errors": len(s["errors"])}
+                    for name, s in report["sources"].items()}})
+    if own_store:
+        store.close()
+    return report

@@ -1,0 +1,338 @@
+(function () {
+  "use strict";
+
+  const SDK = window.__HERMES_PLUGIN_SDK__;
+  const registry = window.__HERMES_PLUGINS__;
+  if (!SDK || !registry) return;
+
+  const React = SDK.React;
+  const h = React.createElement;
+  const { useState, useEffect, useCallback } = SDK.hooks;
+  const api = "/api/plugins/hermes-job-search";
+
+  const STATUSES = ["saved", "draft", "applied", "interview", "offer", "rejected", "withdrawn"];
+  const STATUS_LABEL = {
+    saved: "gemerkt", draft: "Entwurf", applied: "beworben", interview: "Gespräch",
+    offer: "Angebot", rejected: "abgelehnt", withdrawn: "zurückgezogen",
+  };
+  const VERDICT_LABEL = { apply: "bewerben", consider: "prüfen", skip: "skip" };
+
+  async function apiGet(path) {
+    const res = await SDK.authedFetch(api + path);
+    if (!res.ok) throw new Error(path + ": " + res.status);
+    return res.json();
+  }
+
+  async function apiPost(path, body) {
+    const res = await SDK.authedFetch(api + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    if (!res.ok) {
+      let detail = "";
+      try { detail = (await res.json()).detail || ""; } catch (_) { /* ignore */ }
+      throw new Error(detail || path + ": " + res.status);
+    }
+    return res.json();
+  }
+
+  function ScoreBadge(props) {
+    const score = props.score;
+    if (score === null || score === undefined) {
+      return h("span", { className: "js-badge js-badge-muted" }, "–");
+    }
+    const cls = score >= 4 ? "js-badge-high" : score >= 3 ? "js-badge-mid" : "js-badge-low";
+    return h("span", { className: "js-badge " + cls }, score.toFixed(1));
+  }
+
+  function StatCard(props) {
+    return h("div", { className: "js-card" }, [
+      h("div", { className: "js-card-label", key: "l" }, props.label),
+      h("div", { className: "js-card-value", key: "v" }, String(props.value)),
+      props.hint ? h("div", { className: "js-card-hint", key: "h" }, props.hint) : null,
+    ]);
+  }
+
+  function JobRow(props) {
+    const job = props.job;
+    const open = props.open;
+    const detail = props.detail;
+    const status = job.application_status || "";
+    return h("div", { className: "js-job" + (open ? " js-job-open" : "") }, [
+      h("div", {
+        className: "js-job-head", key: "head",
+        onClick: props.onToggle,
+      }, [
+        h(ScoreBadge, { score: job.score, key: "score" }),
+        h("div", { className: "js-job-main", key: "main" }, [
+          h("div", { className: "js-job-title", key: "t" }, job.title || "(ohne Titel)"),
+          h("div", { className: "js-job-meta", key: "m" },
+            [job.company, job.location, job.source, job.posted_at].filter(Boolean).join(" · ")),
+        ]),
+        status ? h("span", { className: "js-status js-status-" + status, key: "status" },
+          STATUS_LABEL[status] || status) : null,
+        h("span", { className: "js-caret", key: "c" }, open ? "▾" : "▸"),
+      ]),
+      open ? h("div", { className: "js-job-detail", key: "detail" }, detail ? [
+        h("div", { className: "js-detail-row", key: "reasons" }, [
+          h("strong", { key: "t" }, "Gründe: "),
+          h("span", { key: "v" }, (job.reasons || []).join(" · ") || "–"),
+        ]),
+        (job.gaps || []).length ? h("div", { className: "js-detail-row", key: "gaps" }, [
+          h("strong", { key: "t" }, "Lücken: "),
+          ...job.gaps.map(function (g, i) {
+            return h("span", { className: "js-chip", key: i }, g);
+          }),
+        ]) : null,
+        h("div", { className: "js-detail-row", key: "scorer" },
+          "Bewertung: " + (job.scorer || "-") + " · " + (job.scored_at || "")),
+        h("pre", { className: "js-desc", key: "desc" }, detail.description || "(keine Beschreibung gespeichert)"),
+        h("div", { className: "js-actions", key: "actions" }, [
+          h("select", {
+            className: "js-select", key: "status",
+            value: status || "",
+            onChange: function (e) {
+              if (e.target.value) props.onStatus(job, e.target.value);
+            },
+          }, [
+            h("option", { value: "", key: "none" }, "Status setzen …"),
+            ...STATUSES.map(function (s) {
+              return h("option", { value: s, key: s }, STATUS_LABEL[s]);
+            }),
+          ]),
+          job.url ? h("a", {
+            className: "js-link", key: "link", href: job.url, target: "_blank", rel: "noreferrer",
+          }, "Original öffnen ↗") : null,
+        ]),
+      ] : h("div", { className: "js-muted", key: "loading" }, "lade Beschreibung …")) : null,
+    ]);
+  }
+
+  function JobSearchApp() {
+    const [overview, setOverview] = useState(null);
+    const [jobs, setJobs] = useState([]);
+    const [filter, setFilter] = useState("all");
+    const [tab, setTab] = useState("jobs");
+    const [openId, setOpenId] = useState(null);
+    const [details, setDetails] = useState({});
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [flash, setFlash] = useState("");
+
+    const refresh = useCallback(async function () {
+      try {
+        const [ov, list] = await Promise.all([
+          apiGet("/overview"),
+          apiGet("/jobs?limit=100" + (filter === "apply" ? "&min_score=4" :
+            filter === "consider" ? "&min_score=3" : filter === "unscored" ? "&unscored=true" : "")),
+        ]);
+        setOverview(ov);
+        setJobs(list.jobs || []);
+        setError("");
+      } catch (e) {
+        setError(String(e.message || e));
+      }
+    }, [filter]);
+
+    useEffect(function () {
+      refresh();
+      const timer = window.setInterval(function () {
+        if (!document.hidden) refresh();
+      }, 15000);
+      return function () { window.clearInterval(timer); };
+    }, [refresh]);
+
+    const toggle = useCallback(async function (job) {
+      if (openId === job.id) { setOpenId(null); return; }
+      setOpenId(job.id);
+      if (!details[job.id]) {
+        try {
+          const detail = await apiGet("/job/" + job.id);
+          setDetails(function (prev) {
+            const next = Object.assign({}, prev);
+            next[job.id] = detail;
+            return next;
+          });
+        } catch (e) { setError(String(e.message || e)); }
+      }
+    }, [openId, details]);
+
+    const track = useCallback(async function (job, status) {
+      setBusy(true);
+      try {
+        await apiPost("/track", { job_id: job.id, status: status });
+        setFlash("Status gesetzt: " + (STATUS_LABEL[status] || status));
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        setBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
+    }, [refresh]);
+
+    const updateApp = useCallback(async function (app, status, notes) {
+      setBusy(true);
+      try {
+        await apiPost("/track", { application_id: app.id, status: status, notes: notes });
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally { setBusy(false); }
+    }, [refresh]);
+
+    const scan = useCallback(async function (source) {
+      setBusy(true);
+      setFlash("Scan läuft …");
+      try {
+        const report = await apiPost("/scan" + (source ? "?source=" + source : ""), {});
+        setFlash("Scan fertig: " + report.new + " neu, " + report.scored + " bewertet" +
+          (report.errors && report.errors.length ? ", " + report.errors.length + " Fehler" : ""));
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally { setBusy(false); }
+    }, [refresh]);
+
+    function renderStats() {
+      const s = overview ? overview.stats : null;
+      if (!s) return null;
+      const applyCount = (s.by_verdict && s.by_verdict.apply) || 0;
+      return h("div", { className: "js-stats" }, [
+        h(StatCard, { key: "a", label: "Stellen", value: s.jobs }),
+        h(StatCard, { key: "b", label: "bewertet", value: s.scored }),
+        h(StatCard, { key: "c", label: "Score ≥ 4", value: applyCount, hint: "priorisieren" }),
+        h(StatCard, { key: "d", label: "Bewerbungen", value: s.applications }),
+        h(StatCard, { key: "e", label: "Follow-ups fällig", value: s.due_followups }),
+      ]);
+    }
+
+    function renderJobs() {
+      if (!jobs.length) {
+        return h("p", { className: "js-muted" }, "Keine Stellen gespeichert. Quelle konfigurieren und „Scan“ starten.");
+      }
+      return h("div", { className: "js-list" }, jobs.map(function (job) {
+        return h(JobRow, {
+          key: job.id, job: job, open: openId === job.id, detail: details[job.id],
+          onToggle: function () { toggle(job); },
+          onStatus: function (j, status) { track(j, status); },
+        });
+      }));
+    }
+
+    function renderApplications() {
+      const apps = overview ? overview.applications : [];
+      if (!apps.length) return h("p", { className: "js-muted" }, "Noch keine Bewerbung getrackt.");
+      return h("table", { className: "js-table" }, [
+        h("thead", { key: "head" }, h("tr", {}, [
+          h("th", { key: "j" }, "Stelle"), h("th", { key: "c" }, "Firma"),
+          h("th", { key: "s" }, "Status"), h("th", { key: "f" }, "Follow-up"),
+        ])),
+        h("tbody", { key: "body" }, apps.map(function (app) {
+          return h("tr", { key: app.id }, [
+            h("td", { key: "t" }, app.title || ""),
+            h("td", { key: "c" }, app.company || ""),
+            h("td", { key: "s" }, h("select", {
+              className: "js-select",
+              value: app.status,
+              disabled: busy,
+              onChange: function (e) { updateApp(app, e.target.value, app.notes); },
+            }, STATUSES.map(function (s) {
+              return h("option", { value: s, key: s }, STATUS_LABEL[s]);
+            }))),
+            h("td", { key: "f" }, app.next_followup_at || "–"),
+          ]);
+        })),
+      ]);
+    }
+
+    function renderFollowups() {
+      const items = overview ? overview.followups : [];
+      if (!items.length) return h("p", { className: "js-muted" }, "Keine fälligen Follow-ups.");
+      return h("div", { className: "js-list" }, items.map(function (item) {
+        return h("div", { className: "js-followup", key: item.id }, [
+          h("strong", { key: "d" }, item.next_followup_at),
+          h("span", { key: "t" }, " · " + (item.company || "") + " — " + (item.title || "")),
+          h("span", { className: "js-status js-status-" + item.status, key: "s" },
+            " " + (STATUS_LABEL[item.status] || item.status)),
+        ]);
+      }));
+    }
+
+    function renderScanPanel() {
+      const src = overview ? overview.sources : null;
+      if (!src) return null;
+      const items = [
+        ["greenhouse", "Greenhouse", src.greenhouse.length ? src.greenhouse.join(", ") : "–"],
+        ["ashby", "Ashby", src.ashby.length ? src.ashby.join(", ") : "–"],
+        ["lever", "Lever", src.lever.length ? src.lever.join(", ") : "–"],
+        ["arbeitsagentur", "Bundesagentur", src.arbeitsagentur.enabled ? "aktiv" : "aus (Standard)"],
+      ];
+      return h("div", { className: "js-scan" }, [
+        h("table", { className: "js-table", key: "t" }, h("tbody", {}, items.map(function (row) {
+          return h("tr", { key: row[0] }, [
+            h("td", { key: "n" }, row[1]),
+            h("td", { key: "v" }, row[2]),
+            h("td", { key: "a" }, h("button", {
+              className: "js-btn", disabled: busy || row[2] === "–",
+              onClick: function () { scan(row[0]); },
+            }, "scannen")),
+          ]);
+        }))),
+        overview.stats.last_scan ? h("p", { className: "js-muted", key: "last" },
+          "Letzter Scan: " + (overview.stats.last_scan.finished_at || "") +
+          " · " + overview.stats.last_scan.new + " neu") : null,
+      ]);
+    }
+
+    const tabs = [
+      ["jobs", "Stellen"], ["applications", "Bewerbungen"],
+      ["followups", "Follow-ups"], ["scan", "Scan"],
+    ];
+
+    return h("main", { id: "hermes-job-search" }, [
+      h("header", { className: "js-header", key: "header" }, [
+        h("div", { key: "t" }, [
+          h("h1", { className: "js-title", key: "h" }, "Job Search"),
+          h("div", { className: "js-subtitle", key: "s" },
+            overview && overview.profile.present
+              ? "Profil: " + (overview.profile.name || "ohne Namen") + " · lokal unter " + overview.home
+              : "Kein Profil gefunden unter " + (overview ? overview.profile.path : "~/.hermes/job-search/profile.md")),
+        ]),
+        h("button", {
+          className: "js-btn js-btn-primary", key: "scan", disabled: busy,
+          onClick: function () { scan(null); },
+        }, busy ? "läuft …" : "Alles scannen"),
+      ]),
+      error ? h("div", { className: "js-error", key: "err" }, error) : null,
+      flash ? h("div", { className: "js-flash", key: "flash" }, flash) : null,
+      overview && !overview.profile.present
+        ? h("p", { className: "js-callout", key: "noprofile" },
+          "Lege profile.md an, dann scannen.")
+        : null,
+      renderStats(),
+      h("nav", { className: "js-tabs", key: "tabs" }, tabs.map(function (t) {
+        return h("button", {
+          key: t[0], className: "js-tab" + (tab === t[0] ? " js-tab-active" : ""),
+          onClick: function () { setTab(t[0]); },
+        }, t[1] + (t[0] === "followups" && overview && overview.stats.due_followups
+          ? " (" + overview.stats.due_followups + ")" : ""));
+      })),
+      tab === "jobs" ? h("div", { className: "js-filter", key: "filter" }, [
+        [["all", "Alle"], ["apply", "≥ 4"], ["consider", "≥ 3"], ["unscored", "unbewertet"]].map(function (f) {
+          return h("button", {
+            key: f[0], className: "js-pill" + (filter === f[0] ? " js-pill-active" : ""),
+            onClick: function () { setFilter(f[0]); },
+          }, f[1]);
+        }),
+      ]) : null,
+      tab === "jobs" ? renderJobs()
+        : tab === "applications" ? renderApplications()
+          : tab === "followups" ? renderFollowups()
+            : renderScanPanel(),
+    ]);
+  }
+
+  registry.register("hermes-job-search", JobSearchApp);
+})();

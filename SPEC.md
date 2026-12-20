@@ -1,0 +1,45 @@
+# Spec hermes-job-search
+
+Status: ENTWURF   <!-- nach Abnahme: ABGENOMMEN <Datum> @ <commit>. Entscheidungen: F1 A, F2 C -->
+
+## Für wen und wozu
+Für eine Person (Lars), die ihre Jobsuche lokal und nachvollziehbar führen will:
+Stellen aus öffentlichen Quellen sammeln, gegen ein eigenes Profil bewerten, Bewerbungen
+mit Wiedervorlagen verfolgen und Anschreiben/Lebenslauf aus geprüften Profil-Fakten
+ableiten. Agent-nativ (Hermes-Tools), zusätzlich als Tab im Hermes-Dashboard und als CLI.
+
+## Version 1 (≈ 5 Kernfunktionen)
+| Nr | Funktion | Datenquelle / Schnittstelle | Abnahmetest |
+|---|---|---|---|
+| 1 | Quellen scannen und Stellen speichern (dedupliziert über Quellen) | Greenhouse `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true`, Ashby `api.ashbyhq.com/posting-api/job-board/<org>`, Lever `api.lever.co/v0/postings/<company>?mode=json`, BA `rest.arbeitsagentur.de/.../pc/v6/jobs` (opt-in) | `scan` legt Stellen an, zweiter Lauf legt keine Dubletten an |
+| 2 | Profil als kanonische Markdown-Datei lesen und schreiben | `profile.md` im Datenordner | `profile` zeigt geparste Fakten; `profile --init` legt Vorlage an |
+| 3 | Bewertung 1–5 mit Gründen und Lücken | deterministische Regeln in `scoring.py`, optional Agent-Bewertung (`scorer=agent`) | Test: starker Treffer ≥ 4.0 `apply`, Ausschlussbegriff 1.0 `skip` |
+| 4 | Bewerbungs-Tracker mit Status und Follow-up | SQLite `state.db` (abgeleiteter Index) | `track --status applied` setzt Follow-up; `followups` listet fällige |
+| 5 | Anschreiben und Lebenslauf als Entwurf (MD/HTML/PDF) | nur Fakten aus `profile.md` | `document` erzeugt 6 Dateien; PDF ist gültiges `%PDF`; keine erfundenen Angaben |
+
+## Macht v1 ausdrücklich nicht
+- Kein LinkedIn/Indeed/StepStone-Scraping, kein automatisches Absenden von Bewerbungen.
+- Kein Modell-Call im Scoring (Agent kann Bewertung ersetzen).
+- Keine Mehrbenutzer-/Server-Betrieb, keine Cloud, kein Sync.
+- Keine PDF-Layouts mit Tabellen/Grafiken (nur Text-PDF plus HTML).
+
+## Später
+- Weitere Portale über JSON-Portal-Definitionen (Dossier-Idee), z. B. Interamt, Jobware.
+- Erinnerungen per Notification/Cron (`job_search_status` liefert fällige Follow-ups).
+- Lebenslauf-Varianten je Rolle, Anhänge an Bewerbungen.
+- Import/Export des Trackers (Markdown-CSV).
+
+## Grenzen (Datenlizenz, Limits, Plattformen, Kosten)
+- BA-Endpunkt ist inoffiziell (kein offizieller API; AGB schließen Automatisierung aus) →
+  opt-in, jederzeit brechbar. Greenhouse/Ashby/Lever sind öffentliche Board-APIs ohne Key.
+- Kein SLA bei den Quellen; Scan bricht pro Quelle bei Fehler ab und berichtet ihn.
+- Lizenz des eigenen Codes: Vorschlag MIT. Dossier ist AGPL-3.0 (kein Code übernommen),
+  career-ops ist MIT (Ideen/Prinzipien).
+- Kosten: keine (lokal, keine Modell-Aufrufe im Kern).
+
+## Offene Fragen (mit Voreinstellung ★)
+1. Repo-Name/Sichtbarkeit/Lizenz: a) `hermes-job-search`, public, MIT ★ b) privat, später public c) anderer Name/Lizenz
+2. Tool-Sprache: a) englische Tool-Namen, deutscher Text ★ b) alles deutsch
+3. BA-Quelle in v1: a) opt-in wie gebaut (Standard aus) ★ b) nicht ausliefern
+4. PDF-Ausgabe: a) eigener Text-PDF-Writer + HTML ★ b) nur Markdown/HTML, PDF später
+5. Dokumentensprache: a) Deutsch ★ b) Englisch (zweisprachig später)

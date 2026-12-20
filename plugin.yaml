@@ -1,0 +1,21 @@
+name: hermes-job-search
+label: Job Search
+kind: tool
+version: 0.1.0
+author: Nova
+description: >
+  Local-first job search for Hermes: scan public job sources (Greenhouse, Ashby,
+  Lever, Bundesagentur für Arbeit), score postings against a Markdown profile,
+  keep an application tracker with follow-up reminders, and show an overview tab
+  in the Hermes dashboard.
+requires_hermes: ">=0.21.5"
+provides_tools:
+  - job_search_status
+  - job_search_scan
+  - job_search_jobs
+  - job_search_get_job
+  - job_search_score
+  - job_search_track
+  - job_search_profile
+  - job_search_document
+provides_hooks: []

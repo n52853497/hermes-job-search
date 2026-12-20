@@ -1,0 +1,136 @@
+# hermes-job-search
+
+Local-first job search as a Hermes plugin: scan public job sources, score postings
+against a Markdown profile, track applications with follow-up reminders, and draft a
+resume and cover letter from your own profile facts. Works as agent tools
+(`job_search_*`), as a CLI, and as a dashboard tab.
+
+Inspired by [career-ops](https://github.com/career-ops-hq/career-ops) (agent-native
+job search with Markdown as source of truth) and [Dossier](https://github.com/AienTech/dossier)
+(self-hosted job app with portal adapters and an application tracker). No code was
+taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
+
+## What it does
+
+- **Sources** — Greenhouse, Ashby and Lever public job boards (no auth), plus an
+  opt-in Bundesagentur für Arbeit search adapter (unofficial endpoint, see below).
+  ATS boards are filtered by title against your profile roles/skills.
+- **Scoring** — deterministic 1.0–5.0 baseline (half steps) from word-boundary
+  matches against role, skills, location and exclusions, with a reason list and a
+  skill-gap list. An agent may replace it with its own judgment; the score keeps
+  `scorer: rules|agent` so the two never blur.
+- **Tracker** — statuses `saved, draft, applied, interview, offer, rejected,
+  withdrawn`, a follow-up date (auto-scheduled when you set `applied`), due
+  follow-ups.
+- **Documents** — a tailored resume and cover letter per posting, built only from
+  `profile.md` facts: bullets are selected by overlap with the posting, never
+  rewritten into new claims. Output: Markdown, self-contained HTML and a text PDF.
+- **Interfaces** — 8 Hermes tools (`job_search_status`, `job_search_scan`,
+  `job_search_jobs`, `job_search_get_job`, `job_search_score`, `job_search_track`,
+  `job_search_profile`, `job_search_document`), CLI (`hermes-job-search …`) and a
+  dashboard tab "Job Search".
+
+## Data layout
+
+Everything lives under `$JOB_SEARCH_HOME` (default `~/.hermes/job-search`):
+
+```
+profile.md      your facts — the source of truth, written by you or the agent
+config.json     sources and scan settings (created on first use)
+state.db        SQLite: jobs, scores, applications, meta (derived index)
+documents/      generated resumes and cover letters
+```
+
+`profile.md` is plain Markdown with the headings shown by
+`hermes-job-search profile --init` (name, contact, roles, skills, locations,
+exclusions, summary, experience, education, languages, projects). Nothing in it is
+ever invented; scoring and documents read only what is there.
+
+## Install (Hermes plugin)
+
+```sh
+uv venv .venv --python 3.11+
+uv pip install --python .venv/bin/python -e ".[dev]"
+ln -s "$PWD" ~/.hermes/plugins/hermes-job-search
+hermes plugins list
+```
+
+Restart the gateway so the dashboard tab is picked up. Data never leaves the host
+except the public job-source calls made by a scan.
+
+## Configure
+
+```sh
+hermes-job-search profile --init   # writes a template profile.md
+$EDITOR ~/.hermes/job-search/profile.md
+```
+
+`~/.hermes/job-search/config.json`:
+
+```json
+{
+  "sources": {
+    "greenhouse": ["stripe"],
+    "ashby": ["ramp"],
+    "lever": ["leverdemo"],
+    "arbeitsagentur": {"enabled": false, "was": [], "wo": "", "umkreis": 25}
+  },
+  "scan": {"title_filter": true, "max_jobs_per_board": 200},
+  "tracker": {"followup_days": 7}
+}
+```
+
+Tokens are the board slugs in the public URLs: `boards.greenhouse.io/<token>`,
+`jobs.ashbyhq.com/<org>`, `jobs.lever.co/<company>`.
+
+## CLI
+
+```sh
+hermes-job-search profile                 # parsed profile facts
+hermes-job-search scan [--source ashby]   # scan + score new postings
+hermes-job-search list --min-score 4      # ranked postings
+hermes-job-search show <job_id>
+hermes-job-search score [<job_id>]
+hermes-job-search track <job_id> --status applied --notes "..."
+hermes-job-search track --application-id 3 --status interview
+hermes-job-search followups               # due follow-ups
+hermes-job-search document <job_id>       # resume + cover letter (md/html/pdf)
+```
+
+## Agent tools
+
+All tools return compact JSON (`{"ok": true, ...}`) and never leak tracebacks.
+Typical flow: `job_search_scan`, then `job_search_jobs min_score=4`, then
+`job_search_get_job`, optionally `job_search_score` with your own 1–5 judgment and
+reasons (`scorer=agent`), then `job_search_document`, then `job_search_track`.
+
+## Bundesagentur für Arbeit
+
+The adapter uses the endpoint behind the BA's own web search (`rest.arbeitsagentur.de`,
+public client key) because the BA offers **no official API** and its terms of use do
+not allow automated access. It is off by default, can break at any time, and is a
+consent decision for the operator. Enable it in `config.json`
+(`sources.arbeitsagentur.enabled: true`, `was` keywords and `wo` city). The `title_filter`
+does not apply to this source; its own keyword search does. Plain-text descriptions
+are fetched for new postings (up to 25 per scan).
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest -q
+```
+
+Tests never reach the network (an autouse fixture blocks `urllib.request.urlopen`)
+and every test uses its own temporary `JOB_SEARCH_HOME`.
+
+## Limits (v1)
+
+- Sources are public search endpoints; no LinkedIn/Indeed/StepStone scraping.
+- Scoring is keyword-based; no model call. An agent can refine any score.
+- Documents are German-style single-column drafts; review before sending.
+- No PDF rendering with fonts/tables beyond Helvetica text (keeps the PDF writer
+  dependency-free); HTML is the print-friendly variant.
+
+## License
+
+MIT — see `LICENSE`.

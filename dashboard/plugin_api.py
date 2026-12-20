@@ -1,0 +1,117 @@
+"""Dashboard backend for hermes-job-search, mounted at /api/plugins/hermes-job-search/.
+
+Read-only endpoints plus two explicit actions (scan, track). Everything works on
+the local data home only; no request leaves this host except the scan's own
+public job-source calls.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from fastapi import APIRouter, HTTPException  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
+
+from hermes_job_search.config import data_home, db_path, load_config, profile_path  # noqa: E402
+from hermes_job_search.profile import load_profile  # noqa: E402
+from hermes_job_search.scan import run_scan  # noqa: E402
+from hermes_job_search.store import STATUSES, Store  # noqa: E402
+
+router = APIRouter()
+
+
+def _store() -> Store:
+    return Store(db_path(data_home()))
+
+
+@router.get("/overview")
+def overview() -> dict[str, Any]:
+    home = data_home()
+    profile = load_profile(home)
+    config = load_config(home)
+    with _store() as store:
+        stats = store.stats()
+        followups = store.due_followups()
+        applications = store.list_applications(limit=100)
+    sources = config.get("sources") or {}
+    ba = sources.get("arbeitsagentur") or {}
+    return {
+        "stats": stats,
+        "profile": {"present": profile is not None, "name": profile.name if profile else "",
+                    "path": str(profile_path(home))},
+        "sources": {
+            "greenhouse": list(sources.get("greenhouse") or []),
+            "ashby": list(sources.get("ashby") or []),
+            "lever": list(sources.get("lever") or []),
+            "arbeitsagentur": {"enabled": bool(ba.get("enabled")), "wo": ba.get("wo") or "",
+                               "was": list(ba.get("was") or [])},
+        },
+        "followups": followups,
+        "applications": applications,
+        "statuses": STATUSES,
+        "home": str(home),
+    }
+
+
+@router.get("/jobs")
+def jobs(min_score: float | None = None, verdict: str | None = None,
+         unscored: bool = False, limit: int = 100) -> dict[str, Any]:
+    with _store() as store:
+        rows = store.list_jobs(min_score=min_score, verdict=verdict, unscored=unscored, limit=limit)
+    return {"jobs": rows, "count": len(rows)}
+
+
+@router.get("/job/{job_id}")
+def job(job_id: str) -> dict[str, Any]:
+    with _store() as store:
+        row = store.get_job(job_id)
+    if not row:
+        raise HTTPException(404, "job not found")
+    row["description"] = (row.get("description") or "")[:6000]
+    return row
+
+
+@router.post("/scan")
+def scan(source: str | None = None) -> dict[str, Any]:
+    if load_profile(data_home()) is None:
+        raise HTTPException(400, "no profile.md")
+    try:
+        report = run_scan(data_home(), only=source)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return report
+
+
+class TrackRequest(BaseModel):
+    job_id: str | None = None
+    application_id: int | None = None
+    status: str | None = Field(default=None)
+    notes: str | None = None
+    next_followup_at: str | None = None
+
+
+@router.post("/track")
+def track(req: TrackRequest) -> dict[str, Any]:
+    followup_days = int((load_config(data_home()).get("tracker") or {}).get("followup_days", 7))
+    with _store() as store:
+        try:
+            if req.application_id is not None:
+                app = store.update_application(req.application_id, status=req.status, notes=req.notes,
+                                               next_followup_at=req.next_followup_at,
+                                               followup_days=followup_days)
+            else:
+                if not req.job_id:
+                    raise ValueError("job_id or application_id required")
+                app = store.create_application(req.job_id, status=req.status or "saved",
+                                               notes=req.notes or "",
+                                               next_followup_at=req.next_followup_at,
+                                               followup_days=followup_days)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+    return {"application": app}
