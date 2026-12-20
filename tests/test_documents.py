@@ -88,6 +88,8 @@ def test_minimal_pdf_wraps_long_text_without_error():
 def test_generate_documents_writes_md_html_pdf(profile_home):
     store, jid = setup_job(profile_home)
     result = generate_documents(profile_home, store, jid)
+    assert result["cover_letter_requested"] is False and result["cover_letter"] is None
+    result = generate_documents(profile_home, store, jid, cover_letter=True)
     for name in ("resume", "cover_letter"):
         for ext in ("md", "html", "pdf"):
             path = result[name][ext]
@@ -130,4 +132,25 @@ def test_document_language_defaults_to_config_and_accepts_override(profile_home)
     assert override["language"] == "de"
     assert "## Kenntnisse" in open(override["resume"]["md"], encoding="utf-8").read()
     assert generate_documents(profile_home, store, jid, language="xx")["language"] == "de"
+    store.close()
+
+
+def test_cover_letter_only_when_posting_asks_for_it(profile_home):
+    from hermes_job_search.documents import cover_letter_requested
+
+    store, jid = setup_job(profile_home)
+    assert cover_letter_requested(store.get_job(jid)) is False
+    job = store.get_job(jid)
+    job["description"] = "Bitte senden Sie uns Lebenslauf und Anschreiben."
+    assert cover_letter_requested(job) is True
+    store.conn.execute("UPDATE jobs SET description = ? WHERE id = ?", (job["description"], jid))
+    store.conn.commit()
+    result = generate_documents(profile_home, store, jid)
+    assert result["cover_letter_requested"] is True
+    assert result["cover_letter"] and result["cover_letter"]["pdf"].endswith("cover_letter.pdf")
+    # explicit False skips the letter even when requested
+    assert generate_documents(profile_home, store, jid, cover_letter=False)["cover_letter"] is None
+    # English wording
+    assert cover_letter_requested({"title": "Dev", "description": "Please attach a cover letter."}) is True
+    assert cover_letter_requested({"title": "Dev", "description": "Ein Anschreiben ist nicht nötig."}) is False
     store.close()

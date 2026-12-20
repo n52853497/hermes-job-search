@@ -26,6 +26,7 @@ from hermes_job_search.config import (  # noqa: E402
     set_source_enabled,
 )
 from hermes_job_search.cv_import import store_and_draft, write_profile  # noqa: E402
+from hermes_job_search.documents import cover_letter_requested, generate_documents  # noqa: E402
 from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
 from hermes_job_search.sources import AGGREGATOR_SOURCES, BOARD_SOURCES  # noqa: E402
@@ -83,7 +84,28 @@ def job(job_id: str) -> dict[str, Any]:
     if not row:
         raise HTTPException(404, "job not found")
     row["description"] = (row.get("description") or "")[:6000]
+    row["cover_letter_requested"] = cover_letter_requested(row)
     return row
+
+
+class DocumentsRequest(BaseModel):
+    language: str | None = None
+    cover_letter: bool | None = None
+
+
+@router.post("/job/{job_id}/documents")
+def job_documents(job_id: str, req: DocumentsRequest | None = None) -> dict[str, Any]:
+    req = req or DocumentsRequest()
+    home = data_home()
+    if load_profile(home) is None:
+        raise HTTPException(400, "no profile.md")
+    try:
+        with _store() as store:
+            result = generate_documents(home, store, job_id, language=req.language,
+                                        cover_letter=req.cover_letter)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return result
 
 
 @router.post("/scan")

@@ -33,9 +33,15 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
 - **Tracker** — statuses `saved, draft, applied, interview, offer, rejected,
   withdrawn`, a follow-up date (auto-scheduled when you set `applied`), due
   follow-ups.
-- **Documents** — a tailored resume and cover letter per posting, built only from
+- **Documents** — a tailored resume per posting, built only from
   `profile.md` facts: bullets are selected by overlap with the posting, never
-  rewritten into new claims. Output: Markdown, self-contained HTML and a text PDF.
+  rewritten into new claims. A cover letter is added only when the posting asks for
+  one (`documents.cover_letter_requested`: Anschreiben/Bewerbungsschreiben/
+  Motivationsschreiben/cover letter; negations like "kein Anschreiben" count as no).
+  Override per call (`cover_letter=true/false` on tool and dashboard, `--cover-letter`
+  on the CLI). Dashboard: expand a job, click "Lebenslauf [ + Anschreiben] erzeugen";
+  files land in `documents/<company>-<title>-<id>/<lang>/`. Output: Markdown,
+  self-contained HTML and a text PDF.
   Language is selectable (`de`/`en`): default from `config.json` (`documents.language`),
   overridable per call (`language=` on the tool, `--lang` on the CLI). Nothing is sent —
   sending stays manual.

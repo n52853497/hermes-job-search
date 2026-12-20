@@ -189,7 +189,10 @@ def cmd_followups(args: argparse.Namespace) -> int:
 def cmd_document(args: argparse.Namespace) -> int:
     try:
         with _store() as store:
-            OUT(generate_documents(data_home(), store, args.job_id, language=args.lang))
+            cover = {"ja": True, "yes": True, "nein": False, "no": False}.get(
+                (getattr(args, "cover_letter", "") or "auto").lower())
+            OUT(generate_documents(data_home(), store, args.job_id, language=args.lang,
+                                   cover_letter=cover))
     except (KeyError, FileNotFoundError) as exc:
         OUT({"ok": False, "error": str(exc)})
         return 1
@@ -258,6 +261,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("job_id")
     p.add_argument("--lang", choices=["de", "en"], default=None,
                    help="document language (default: config documents.language)")
+    p.add_argument("--cover-letter", choices=["auto", "ja", "nein"], default="auto",
+                   help="Anschreiben: auto = nur wenn die Anzeige es verlangt (Default)")
     p.set_defaults(func=cmd_document)
     return parser
 

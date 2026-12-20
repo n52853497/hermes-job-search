@@ -174,7 +174,18 @@
           job.url ? h("a", {
             className: "js-link", key: "link", href: job.url, target: "_blank", rel: "noreferrer",
           }, "Original öffnen ↗") : null,
+          h("button", {
+            className: "js-btn js-btn-primary", key: "docs", disabled: props.docsBusy,
+            onClick: function () { props.onDocs(job); },
+          }, detail.cover_letter_requested ? "Lebenslauf + Anschreiben erzeugen" : "Lebenslauf erzeugen"),
         ]),
+        props.docs ? h("div", { className: "js-detail-row", key: "docs" }, [
+          h("strong", { key: "t" }, "Dokumente: "),
+          h("span", { key: "f", className: "js-muted" }, props.docs.folder),
+          props.docs.cover_letter
+            ? h("div", { key: "l" }, "Anschreiben: " + (props.docs.cover_letter.pdf || ""))
+            : h("div", { key: "l", className: "js-muted" }, "Kein Anschreiben erzeugt (Anzeige verlangt keines)."),
+        ]) : null,
       ] : h("div", { className: "js-muted", key: "loading" }, "lade Beschreibung …")) : null,
     ]);
   }
@@ -186,6 +197,8 @@
     const [tab, setTab] = useState("jobs");
     const [openId, setOpenId] = useState(null);
     const [details, setDetails] = useState({});
+    const [docResults, setDocResults] = useState({});
+    const [docsBusy, setDocsBusy] = useState(false);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [flash, setFlash] = useState("");
@@ -255,6 +268,25 @@
       } catch (e) {
         setError(String(e.message || e));
       } finally { setBusy(false); }
+    }, [refresh]);
+
+    const generateDocs = useCallback(async function (job) {
+      setDocsBusy(true);
+      try {
+        const res = await apiPost("/job/" + job.id + "/documents", {});
+        setDocResults(function (prev) {
+          const next = Object.assign({}, prev);
+          next[job.id] = res;
+          return next;
+        });
+        setFlash(res.cover_letter ? "Lebenslauf + Anschreiben erzeugt" : "Lebenslauf erzeugt (kein Anschreiben verlangt)");
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        setDocsBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
     }, [refresh]);
 
     const scan = useCallback(async function (source) {
@@ -478,6 +510,7 @@
           key: job.id, job: job, open: openId === job.id, detail: details[job.id],
           onToggle: function () { toggle(job); },
           onStatus: function (j, status) { track(j, status); },
+          docs: docResults[job.id], docsBusy: docsBusy, onDocs: function (j) { generateDocs(j); },
         });
       }));
     }

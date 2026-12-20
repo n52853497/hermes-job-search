@@ -157,3 +157,35 @@ def test_source_toggle_writes_config_with_backup(profile_home):
     assert (profile_home / "config.json").stat().st_mode & 0o777 == 0o600
     bad = client.post(base + "/sources/greenhouse/enabled", json={"enabled": False})
     assert bad.status_code == 400
+
+
+def test_documents_endpoint_generates_resume_and_letter_on_demand(profile_home):
+    module = load_plugin_api()
+    store = Store(profile_home / "state.db")
+    jid = store.upsert_job({
+        "source": "greenhouse", "source_id": "9", "url": "https://x/9", "title": "Data Engineer",
+        "company": "Acme", "description": "Python dbt Airflow",
+    })["id"]
+    jid2 = store.upsert_job({
+        "source": "greenhouse", "source_id": "10", "url": "https://x/10", "title": "Data Engineer",
+        "company": "Beta", "description": "Python dbt. Bitte Anschreiben beilegen.",
+    })["id"]
+    store.close()
+    client = make_client(module)
+    base = "/api/plugins/hermes-job-search"
+
+    assert client.get(f"{base}/job/{jid}").json()["cover_letter_requested"] is False
+    assert client.get(f"{base}/job/{jid2}").json()["cover_letter_requested"] is True
+
+    res = client.post(f"{base}/job/{jid}/documents", json={})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["resume"]["pdf"].endswith("resume.pdf")
+    assert body["cover_letter"] is None and body["cover_letter_requested"] is False
+
+    body2 = client.post(f"{base}/job/{jid2}/documents", json={}).json()
+    assert body2["cover_letter"]["pdf"].endswith("cover_letter.pdf")
+
+    forced = client.post(f"{base}/job/{jid}/documents", json={"cover_letter": True}).json()
+    assert forced["cover_letter"]["md"].endswith("cover_letter.md")
+    assert client.post(f"{base}/job/missing/documents", json={}).status_code == 404

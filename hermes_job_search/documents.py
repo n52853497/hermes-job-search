@@ -359,13 +359,41 @@ def minimal_pdf(lines: Iterable[tuple[str, bool]]) -> bytes:
     return bytes(out)
 
 
+_COVER_LETTER_RE = re.compile(
+    r"anschreiben|bewerbungsschreiben|motivationsschreiben|cover[\s-]?letter|letter of motivation",
+    re.I,
+)
+
+
+_NO_COVER_LETTER_RE = re.compile(
+    r"(?:kein(?:e|en)?|ohne)\s+(?:[\w-]+\s+){0,2}anschreiben"
+    r"|anschreiben[^.\n]{0,40}(?:nicht\s+(?:nötig|erforderlich|notwendig|gewünscht)|entfällt|optional)"
+    r"|no cover letter|without (?:a )?cover letter|cover letter[^.\n]{0,20}(?:optional|not required)",
+    re.I,
+)
+
+
+def cover_letter_requested(job: dict[str, Any]) -> bool:
+    """True when the posting itself asks for a cover letter (negations excluded)."""
+    text = " ".join(str(job.get(k) or "") for k in ("title", "description"))
+    if _NO_COVER_LETTER_RE.search(text):
+        return False
+    return bool(_COVER_LETTER_RE.search(text))
+
+
 def _slug(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
     return s[:40] or "job"
 
 
 def generate_documents(home: Path | str | None, store: Any, job_id: str,
-                       profile: Profile | None = None, language: str | None = None) -> dict[str, Any]:
+                       profile: Profile | None = None, language: str | None = None,
+                       cover_letter: bool | None = None) -> dict[str, Any]:
+    """Write resume (always) and cover letter (only when the posting asks for it).
+
+    ``cover_letter=None`` means auto: check the posting wording; ``True`` forces
+    the letter, ``False`` skips it.
+    """
     home = Path(home) if home else data_home()
     job = store.get_job(job_id)
     if not job:
@@ -382,10 +410,14 @@ def generate_documents(home: Path | str | None, store: Any, job_id: str,
     folder = documents_dir(home) / f"{_slug(job.get('company', ''))}-{_slug(job.get('title', ''))}-{job_id[:8]}" / lang
     folder.mkdir(parents=True, exist_ok=True)
 
+    requested = cover_letter_requested(job)
+    want_letter = requested if cover_letter is None else bool(cover_letter)
     resume_md = render_resume_markdown(job, profile, language=lang)
-    letter_md = render_cover_letter_markdown(job, profile, language=lang)
-    paths: dict[str, str] = {}
-    for name, md in (("resume", resume_md), ("cover_letter", letter_md)):
+    files: list[tuple[str, str]] = [("resume", resume_md)]
+    if want_letter:
+        files.append(("cover_letter", render_cover_letter_markdown(job, profile, language=lang)))
+    paths: dict[str, Any] = {}
+    for name, md in files:
         md_path = folder / f"{name}.md"
         html_path = folder / f"{name}.html"
         pdf_path = folder / f"{name}.pdf"
@@ -394,4 +426,5 @@ def generate_documents(home: Path | str | None, store: Any, job_id: str,
                              encoding="utf-8")
         pdf_path.write_bytes(minimal_pdf(markdown_to_lines(md)))
         paths[name] = {"md": str(md_path), "html": str(html_path), "pdf": str(pdf_path)}
-    return {"folder": str(folder), "language": lang, "resume": paths["resume"], "cover_letter": paths["cover_letter"]}
+    return {"folder": str(folder), "language": lang, "resume": paths["resume"],
+            "cover_letter_requested": requested, "cover_letter": paths.get("cover_letter")}

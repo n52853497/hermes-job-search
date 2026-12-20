@@ -228,11 +228,14 @@ def tool_document(params: dict[str, Any], **_kw: Any) -> str:
     try:
         with _store() as store:
             result = generate_documents(data_home(), store, job_id,
-                                        language=params.get("language") or None)
+                                        language=params.get("language") or None,
+                                        cover_letter=params.get("cover_letter"))
     except (KeyError, FileNotFoundError) as exc:
         return _json(_result(False, error=str(exc)))
-    return _json(_result(True, **result,
-                  note="Entwurf aus Profil-Fakten; vor dem Senden prüfen."))
+    note = "Entwurf aus Profil-Fakten; vor dem Senden prüfen."
+    if result["cover_letter"] is None and not result["cover_letter_requested"]:
+        note += " Kein Anschreiben erzeugt: die Anzeige verlangt keines (cover_letter=true erzwingt es)."
+    return _json(_result(True, **result, note=note))
 
 
 def _schema(name: str, description: str, properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -341,7 +344,10 @@ def register(ctx) -> None:
                        "Generate a tailored resume and cover letter (Markdown, HTML, PDF) for a job from profile facts only.",
                        {"job_id": {"type": "string"},
                         "language": {"type": "string", "enum": ["de", "en"],
-                                     "description": "Dokumentensprache (Default: config documents.language)"}},
+                                     "description": "Dokumentensprache (Default: config documents.language)"},
+                        "cover_letter": {"type": "boolean",
+                                         "description": "Anschreiben erzwingen (true) oder weglassen (false); "
+                                                        "Default: nur wenn die Anzeige es verlangt"}},
                        ["job_id"]),
         handler=_wrap(tool_document),
         description="Generate resume and cover letter drafts for a job.",
