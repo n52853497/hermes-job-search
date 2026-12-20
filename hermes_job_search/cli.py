@@ -11,7 +11,7 @@ from .config import data_home, db_path, ensure_home, load_config, profile_path
 from .cv_import import store_and_draft, write_profile
 from .documents import generate_documents
 from .profile import TEMPLATE, load_profile
-from .scan import run_scan, score_unscored
+from .scan import backfill_details, run_scan, score_unscored
 from .scoring import score_job
 from .sources import SOURCES
 from .store import STATUSES, Store
@@ -170,6 +170,15 @@ def cmd_document(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_details(_args: argparse.Namespace) -> int:
+    try:
+        OUT(backfill_details(data_home()))
+    except ValueError as exc:
+        OUT({"ok": False, "error": str(exc)})
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hermes-job-search", description="Local-first job search")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -184,6 +193,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("scan", help="scan configured sources")
     p.add_argument("--source", choices=list(SOURCES))
     p.set_defaults(func=cmd_scan)
+
+    sub.add_parser("details", help="fetch missing Bundesagentur descriptions and rescore").set_defaults(
+        func=cmd_details)
 
     p = sub.add_parser("list", help="list stored jobs")
     p.add_argument("--min-score", type=float)

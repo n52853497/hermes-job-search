@@ -148,3 +148,29 @@ def test_scan_workers_do_not_leak_open_stores(profile_home):
     finally:
         store.close()
     assert scan_mod.score_unscored is not None
+
+
+def test_scan_fetches_details_for_every_new_ba_job(profile_home):
+    home = profile_home
+    write_config(home, greenhouse=[], ashby=[], lever=[], arbeitsagentur={
+        "enabled": True, "was": ["Python"], "wo": "Hamburg", "fetch_details": True, "size": 100})
+
+    def fetch(url, headers=None, timeout=25):
+        assert "/pc/v6/jobs" in url
+        return {"ergebnisliste": [ba_item(f"R{i}", title=f"Python Developer {i}") for i in range(30)],
+                "maxErgebnisse": 30}
+
+    details = []
+
+    def detail_fetch(url, headers=None, timeout=25):
+        details.append(url)
+        return {"stellenangebotsBeschreibung": "<p>Python SQL Docker Kubernetes Spring Boot Angular React</p>"}
+
+    report = run_scan(home, fetch=fetch, detail_fetch=detail_fetch)
+    assert report["new"] == 30
+    assert report["detail_fetches"] == 30 and len(details) == 30
+    with Store(home / "state.db") as store:
+        row = store.get_job(store.list_jobs()[0]["id"])
+        assert "Kubernetes" in row["description"]
+        assert "Skill-Treffer" in str(row.get("reasons") or "")
+        assert row["score"] >= 2.5

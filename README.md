@@ -169,8 +169,11 @@ public client key) because the BA offers **no official API** and its terms of us
 not allow automated access. It is off by default, can break at any time, and is a
 consent decision for the operator. Enable it in `config.json`
 (`sources.arbeitsagentur.enabled: true`, `was` keywords and `wo` city). The `title_filter`
-does not apply to this source; its own keyword search does. Plain-text descriptions
-are fetched for new postings (up to 25 per scan).
+does not apply to this source; its own keyword search does. The search endpoint returns
+only a teaser, so the full plain-text description is fetched automatically for **every**
+new posting that passes the filter (no cap), before scoring. `hermes-job-search details`
+backfills stored stubs later (e.g. after the detail endpoint was unreachable) and
+rescores them.
 
 ## Tests
 

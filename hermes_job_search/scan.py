@@ -138,6 +138,44 @@ def _scan_aggregator(
     return stats
 
 
+def backfill_details(
+    home: Path | None = None,
+    *,
+    fetch: Callable[..., Any] = http_json,
+    profile: Profile | None = None,
+    min_chars: int = 200,
+) -> dict[str, Any]:
+    """Fetch full Bundesagentur descriptions for stored stubs, then rescore them.
+
+    The BA search returns only a short teaser per job; every job that passed the
+    first filter gets its full text during a scan. This repairs rows stored
+    before that rule (or fetched while the detail endpoint was unreachable).
+    """
+    home = home or data_home()
+    profile = profile or load_profile(home)
+    updated = errored = 0
+    rows: list[Any] = []
+    with Store(db_path(home)) as store:
+        rows = store.conn.execute(
+            "SELECT id, source_id FROM jobs WHERE source='arbeitsagentur' "
+            "AND source_id IS NOT NULL AND length(coalesce(description,'')) < ?",
+            (min_chars,),
+        ).fetchall()
+        for row in rows:
+            try:
+                text = arbeitsagentur.detail(row["source_id"], fetch=fetch)
+            except SourceError:
+                errored += 1
+                continue
+            if text and len(text) > min_chars:
+                store.conn.execute("UPDATE jobs SET description = ? WHERE id = ?", (text, row["id"]))
+                store.conn.execute("DELETE FROM scores WHERE job_id = ?", (row["id"],))
+                store.conn.commit()
+                updated += 1
+        scored = score_unscored(store, profile) if updated and profile else 0
+    return {"candidates": len(rows), "updated": updated, "errors": errored, "rescored": scored}
+
+
 def run_scan(
     home: Path | None = None,
     *,
@@ -201,7 +239,6 @@ def run_scan(
         stats["_fetch_details"] = bool(ba_cfg.get("fetch_details", True))
         batches["arbeitsagentur"] = stats
 
-    detail_budget = 25
     for name, stats in batches.items():
         summary = {"found": stats["found"], "filtered": stats["filtered"], "new": 0,
                    "duplicates": 0, "variants": 0, "errors": list(stats["errors"])}
@@ -215,8 +252,7 @@ def run_scan(
                 summary["new"] += 1
                 report["new"] += 1
                 if (name == "arbeitsagentur" and stats.get("_fetch_details")
-                        and detail_budget > 0 and job.get("source_id")):
-                    detail_budget -= 1
+                        and job.get("source_id")):
                     try:
                         text = arbeitsagentur.detail(job["source_id"], fetch=detail_fetch)
                         report["detail_fetches"] += 1
