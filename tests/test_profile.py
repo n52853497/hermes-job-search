@@ -46,3 +46,12 @@ def test_experience_context_pairs():
     pairs = p.experience_bullets()
     assert pairs[0][0] == "Senior Data Engineer @ Beispiel GmbH"
     assert "Kubernetes-Deployments" in pairs[1][1]
+
+
+def test_umkreis_center_is_explicit_or_first_location():
+    p = parse_profile(SAMPLE_PROFILE)
+    assert p.radius_km == 50 and p.radius_origin == "" and p.radius_center() == "Hamburg"
+    q = parse_profile(SAMPLE_PROFILE.replace("- umkreis: 50", "- umkreis: 30 km um Berlin"))
+    assert q.radius_km == 30 and q.radius_origin == "Berlin" and q.radius_center() == "Berlin"
+    r = parse_profile(SAMPLE_PROFILE.replace("- umkreis: 50", "- umkreis: 20 um Köln"))
+    assert r.radius_origin == "Köln" and r.radius_center() == "Köln"

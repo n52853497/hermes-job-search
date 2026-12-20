@@ -70,6 +70,32 @@
     return lines.join("\n");
   }
 
+  function profileCenter(markdown) {
+    const md = String(markdown || "");
+    const um = /^\s*-\s*umkreis\s*:\s*\d+\s*(?:km)?\s*(?:um|ab|von)\s+([^\n]+)/im.exec(md);
+    if (um) return um[1].trim();
+    const lines = md.split("\n");
+    let inLoc = false;
+    let first = "";
+    let ort = "";
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (/^#{1,2}\s+/.test(t)) {
+        inLoc = /^##\s+(standorte|locations)\s*$/i.test(t);
+        continue;
+      }
+      if (!ort) {
+        const mo = /^-\s*Ort\s*:\s*(.+)$/i.exec(t);
+        if (mo) ort = mo[1].trim();
+      }
+      if (inLoc && /^[-*]\s+/.test(t)) {
+        const body = t.replace(/^[-*]\s+/, "").trim();
+        if (body && !/^[A-Za-zÄÖÜäöüß ]+\s*:/.test(body)) { first = body; break; }
+      }
+    }
+    return first || ort || "";
+  }
+
   function ScoreBadge(props) {
     const score = props.score;
     if (score === null || score === undefined) {
@@ -325,6 +351,7 @@
       const remoteFlag = /^\s*-\s*(?:remote|homeoffice)\s*:\s*(ja|yes|true|j|1)\s*$/im.test(md);
       const hybridFlag = /^\s*-\s*hybrid\s*:\s*(ja|yes|true|j|1)\s*$/im.test(md);
       const radiusMatch = /^\s*-\s*umkreis\s*:\s*(\d+)/im.exec(md);
+      const center = profileCenter(md);
       const workModeRow = h("div", { className: "js-profile-actions", key: "workmode" }, [
         h("label", { className: "js-check", key: "remote" }, [
           h("input", {
@@ -341,15 +368,16 @@
           h("span", { key: "s" }, "Hybrid"),
         ]),
         h("label", { className: "js-check", key: "radius" }, [
-          h("span", { key: "s" }, "Umkreis km"),
+          h("span", { key: "s" }, "Umkreis"),
           h("input", {
             key: "i", className: "js-input js-input-num", type: "number", min: "0", max: "500",
             value: radiusMatch ? radiusMatch[1] : "", disabled: busy || cvBusy,
             onChange: function (e) {
               const v = String(e.target.value || "").replace(/[^\d]/g, "");
-              setStandort("umkreis", v || "0");
+              setStandort("umkreis", center ? (v || "0") + " um " + center : (v || "0"));
             },
           }),
+          h("span", { key: "u" }, "km " + (center ? "um " + center : "(kein Ort im Profil)")),
         ]),
       ]);
       return h("div", { className: "js-profile" }, [

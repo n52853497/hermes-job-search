@@ -129,6 +129,8 @@ def _profile_view(profile: Profile) -> dict[str, Any]:
         "remote_ok": profile.remote_ok,
         "hybrid_ok": profile.hybrid_ok,
         "radius_km": profile.radius_km,
+        "radius_origin": profile.radius_origin,
+        "radius_center": profile.radius_center(),
         "experience": [{"title": e.title, "company": e.company, "period": e.period} for e in profile.experience],
         "education": profile.education,
         "languages": profile.languages,

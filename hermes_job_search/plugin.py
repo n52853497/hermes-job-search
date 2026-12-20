@@ -209,6 +209,8 @@ def tool_profile(params: dict[str, Any] | None = None, **_kw: Any) -> str:
         "locations": profile.locations,
         "remote_ok": profile.remote_ok,
         "radius_km": profile.radius_km,
+        "radius_origin": profile.radius_origin,
+        "radius_center": profile.radius_center(),
         "excluded": profile.excluded,
         "summary": profile.summary,
         "experience": [{"title": e.title, "company": e.company, "period": e.period,

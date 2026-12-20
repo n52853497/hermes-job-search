@@ -73,7 +73,8 @@ def cmd_profile(args: argparse.Namespace) -> int:
     OUT({
         "name": profile.name, "roles": profile.roles, "skills": profile.skills,
         "locations": profile.locations, "remote_ok": profile.remote_ok,
-        "radius_km": profile.radius_km, "excluded": profile.excluded,
+        "radius_km": profile.radius_km, "radius_origin": profile.radius_origin,
+        "radius_center": profile.radius_center(), "excluded": profile.excluded,
         "experience": [f"{e.title} | {e.company} | {e.period}" for e in profile.experience],
         "education": profile.education, "languages": profile.languages,
     })

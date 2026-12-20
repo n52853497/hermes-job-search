@@ -60,8 +60,9 @@ backups/        previous profile.md versions
 `hermes-job-search profile --init` (name, contact, roles, skills, locations,
 exclusions, summary, experience, education, languages, projects). Under `## Standorte`
 work mode is set explicitly: `- remote: ja|nein` (or `remote: hybrid`), `- hybrid: ja|nein`,
-`- umkreis: 50`; the dashboard **Profil** tab has checkboxes for Remote/Hybrid and a
-field for the radius that write those lines for you. Remote postings only count as a
+`- umkreis: 50 um Hamburg` (the city is the radius center; without it the first
+location counts); the dashboard **Profil** tab has checkboxes for Remote/Hybrid and a
+radius field labelled "km um <Stadt>" that writes those lines for you. Remote postings only count as a
 location match when remote or hybrid is on. Nothing in it is
 ever invented; scoring and documents read only what is there. A CV import drafts it
 from the CV text by heuristics (contact, roles from job titles, skills, experience

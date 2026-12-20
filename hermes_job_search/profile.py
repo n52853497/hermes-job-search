@@ -23,7 +23,7 @@ Layout (headings are matched case-insensitively, German and English):
     - Hamburg
     - remote: ja        (ja/nein; "hybrid" setzt hybrid: ja)
     - hybrid: ja
-    - umkreis: 50
+    - umkreis: 50 um Hamburg
 
     ## Ausschluss
     - Sales
@@ -102,6 +102,11 @@ class Profile:
     remote_ok: bool = False
     hybrid_ok: bool = False
     radius_km: int | None = None
+    radius_origin: str = ""
+
+    def radius_center(self) -> str:
+        """City the radius is measured from: explicit ``um X`` or the first location."""
+        return self.radius_origin or (self.locations[0] if self.locations else "")
     excluded: list[str] = field(default_factory=list)
     summary: str = ""
     experience: list[Experience] = field(default_factory=list)
@@ -226,6 +231,8 @@ def parse_profile(text: str) -> Profile:
             elif key == "umkreis":
                 m = re.search(r"\d+", value)
                 profile.radius_km = int(m.group(0)) if m else None
+                origin = re.split(r"\b(?:um|ab|von|rund)\b", value, maxsplit=1)[1].strip() if re.search(r"\b(?:um|ab|von|rund)\b", value) else ""
+                profile.radius_origin = origin.title() if origin else ""
             elif body.lower() in _TRUE:
                 profile.remote_ok = True
             else:
@@ -296,7 +303,7 @@ Vor- und Nachname
 - Hamburg
 - remote: ja
 - hybrid: ja
-- umkreis: 50
+- umkreis: 50 um Hamburg
 
 ## Ausschluss
 - Sales
