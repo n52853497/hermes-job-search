@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from .config import data_home, db_path, ensure_home, load_config, profile_path
+from .cv_import import store_and_draft, write_profile
 from .documents import generate_documents
 from .profile import TEMPLATE, load_profile
 from .scan import run_scan, score_unscored
@@ -40,6 +42,21 @@ def cmd_status(_args: argparse.Namespace) -> int:
 def cmd_profile(args: argparse.Namespace) -> int:
     home = data_home()
     path = profile_path(home)
+    if getattr(args, "from_cv", None):
+        src = Path(args.from_cv).expanduser()
+        if not src.is_file():
+            OUT({"ok": False, "error": f"Datei nicht gefunden: {src}"})
+            return 1
+        try:
+            draft = store_and_draft(home, src.name, src.read_bytes())
+        except ValueError as exc:
+            OUT({"ok": False, "error": str(exc)})
+            return 1
+        written = write_profile(home, draft["draft"])
+        OUT({"ok": True, "saved": written["path"], "backup": written["backup"],
+             "cv": draft["saved"], "chars": draft["chars"], "hints": draft["hints"],
+             "parsed": draft["parsed"]})
+        return 0
     if args.init:
         ensure_home(home)
         if path.exists():
@@ -157,8 +174,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("status", help="counters, sources, due follow-ups").set_defaults(func=cmd_status)
 
-    p = sub.add_parser("profile", help="show parsed profile or create the template")
+    p = sub.add_parser("profile", help="show parsed profile, create the template or import a CV")
     p.add_argument("--init", action="store_true", help="write profile.md template if missing")
+    p.add_argument("--from-cv", metavar="PATH", help="draft profile.md from a CV (PDF/DOCX/TXT/MD), backup kept")
     p.set_defaults(func=cmd_profile)
 
     p = sub.add_parser("scan", help="scan configured sources")

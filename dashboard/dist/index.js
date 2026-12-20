@@ -23,9 +23,9 @@
     return res.json();
   }
 
-  async function apiPost(path, body) {
+  async function apiPost(path, body, method) {
     const res = await SDK.authedFetch(api + path, {
-      method: "POST",
+      method: method || "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {}),
     });
@@ -119,6 +119,10 @@
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [flash, setFlash] = useState("");
+    const [profileMd, setProfileMd] = useState(null);
+    const [profileDirty, setProfileDirty] = useState(false);
+    const [profileHints, setProfileHints] = useState([]);
+    const [cvBusy, setCvBusy] = useState(false);
 
     const refresh = useCallback(async function () {
       try {
@@ -194,6 +198,110 @@
         setError(String(e.message || e));
       } finally { setBusy(false); }
     }, [refresh]);
+
+    const loadProfile = useCallback(async function () {
+      try {
+        const res = await apiGet("/profile");
+        setProfileMd(function (prev) {
+          return prev === null ? (res.markdown || "") : prev;
+        });
+        setError("");
+      } catch (e) { setError(String(e.message || e)); }
+    }, []);
+
+    const discardProfile = useCallback(function () {
+      setProfileDirty(false);
+      setProfileHints([]);
+      setProfileMd(null);
+      loadProfile();
+    }, [loadProfile]);
+
+    const saveProfile = useCallback(async function () {
+      setBusy(true);
+      try {
+        await apiPost("/profile", { markdown: profileMd || "" }, "PUT");
+        setProfileDirty(false);
+        setProfileHints([]);
+        setFlash("Profil gespeichert");
+        await loadProfile();
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        setBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
+    }, [profileMd, loadProfile, refresh]);
+
+    const uploadCv = useCallback(async function (file) {
+      setCvBusy(true);
+      setError("");
+      try {
+        const buf = await file.arrayBuffer();
+        const res = await SDK.authedFetch(api + "/profile/cv?filename=" + encodeURIComponent(file.name), {
+          method: "POST",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: buf,
+        });
+        if (!res.ok) {
+          let detail = "";
+          try { detail = (await res.json()).detail || ""; } catch (_) { /* ignore */ }
+          throw new Error(detail || "Upload fehlgeschlagen: " + res.status);
+        }
+        const data = await res.json();
+        setProfileMd(data.draft || "");
+        setProfileDirty(true);
+        setProfileHints(data.hints || []);
+        setFlash("Entwurf aus „" + file.name + "“ geladen – prüfen und speichern");
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        setCvBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 5000);
+      }
+    }, []);
+
+    useEffect(function () {
+      if (tab === "profile") loadProfile();
+    }, [tab, loadProfile]);
+
+    function renderProfile() {
+      const textarea = h("textarea", {
+        className: "js-textarea",
+        spellCheck: false,
+        value: profileMd === null ? "" : profileMd,
+        disabled: busy || cvBusy,
+        onChange: function (e) { setProfileMd(e.target.value); setProfileDirty(true); },
+      });
+      return h("div", { className: "js-profile" }, [
+        h("p", { className: "js-muted", key: "hint" },
+          "Profil markdown (profile.md). Speichern validiert die Struktur; die vorige Fassung wird gesichert. " +
+          "Lebenslauf hochladen (PDF/DOCX/TXT) erzeugt einen Entwurf, der vor dem Speichern zu prüfen ist."),
+        h("div", { className: "js-profile-actions", key: "actions" }, [
+          h("label", { className: "js-btn", key: "cv", htmlFor: "js-cv-file" },
+            cvBusy ? "lese Lebenslauf …" : "Lebenslauf hochladen"),
+          h("input", {
+            key: "file", id: "js-cv-file", type: "file", style: { display: "none" },
+            accept: ".pdf,.docx,.txt,.md,.rtf", disabled: busy || cvBusy,
+            onChange: function (e) {
+              const f = e.target.files && e.target.files[0];
+              if (f) uploadCv(f);
+              e.target.value = "";
+            },
+          }),
+          h("button", {
+            className: "js-btn js-btn-primary", key: "save", disabled: busy || cvBusy || !profileDirty,
+            onClick: saveProfile,
+          }, busy ? "speichere …" : "Profil speichern"),
+          profileDirty ? h("button", {
+            className: "js-btn", key: "discard", disabled: busy || cvBusy, onClick: discardProfile,
+          }, "Verwerfen") : null,
+        ]),
+        profileHints.length ? h("ul", { className: "js-callout", key: "hints" },
+          profileHints.map(function (text, i) { return h("li", { key: i }, text); })) : null,
+        textarea,
+      ]);
+    }
 
     function renderStats() {
       const s = overview ? overview.stats : null;
@@ -288,7 +396,7 @@
 
     const tabs = [
       ["jobs", "Stellen"], ["applications", "Bewerbungen"],
-      ["followups", "Follow-ups"], ["scan", "Scan"],
+      ["followups", "Follow-ups"], ["scan", "Scan"], ["profile", "Profil"],
     ];
 
     return h("main", { id: "hermes-job-search" }, [
@@ -309,7 +417,7 @@
       flash ? h("div", { className: "js-flash", key: "flash" }, flash) : null,
       overview && !overview.profile.present
         ? h("p", { className: "js-callout", key: "noprofile" },
-          "Lege profile.md an, dann scannen.")
+          "Kein Profil — im Tab „Profil“ ausfüllen oder Lebenslauf hochladen.")
         : null,
       renderStats(),
       h("nav", { className: "js-tabs", key: "tabs" }, tabs.map(function (t) {
@@ -330,7 +438,7 @@
       tab === "jobs" ? renderJobs()
         : tab === "applications" ? renderApplications()
           : tab === "followups" ? renderFollowups()
-            : renderScanPanel(),
+            : tab === "scan" ? renderScanPanel() : renderProfile(),
     ]);
   }
 

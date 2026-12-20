@@ -1,8 +1,8 @@
 """Dashboard backend for hermes-job-search, mounted at /api/plugins/hermes-job-search/.
 
-Read-only endpoints plus two explicit actions (scan, track). Everything works on
-the local data home only; no request leaves this host except the scan's own
-public job-source calls.
+Read-only endpoints plus explicit actions (scan, track, profile edit, CV import).
+Everything works on the local data home only; no request leaves this host except the
+scan's own public job-source calls.
 """
 
 from __future__ import annotations
@@ -15,11 +15,12 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from fastapi import APIRouter, HTTPException  # noqa: E402
+from fastapi import APIRouter, HTTPException, Request  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 from hermes_job_search.config import data_home, db_path, load_config, profile_path  # noqa: E402
-from hermes_job_search.profile import load_profile  # noqa: E402
+from hermes_job_search.cv_import import store_and_draft, write_profile  # noqa: E402
+from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
 from hermes_job_search.store import STATUSES, Store  # noqa: E402
 
@@ -115,3 +116,56 @@ def track(req: TrackRequest) -> dict[str, Any]:
         except (KeyError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
     return {"application": app}
+
+
+def _profile_view(profile: Profile) -> dict[str, Any]:
+    return {
+        "name": profile.name,
+        "contact": profile.contact,
+        "roles": profile.roles,
+        "skills": profile.skills,
+        "locations": profile.locations,
+        "remote_ok": profile.remote_ok,
+        "experience": [{"title": e.title, "company": e.company, "period": e.period} for e in profile.experience],
+        "education": profile.education,
+        "languages": profile.languages,
+        "summary": profile.summary,
+    }
+
+
+@router.get("/profile")
+def get_profile() -> dict[str, Any]:
+    home = data_home()
+    path = profile_path(home)
+    markdown = path.read_text(encoding="utf-8") if path.exists() else ""
+    parsed = _profile_view(parse_profile(markdown)) if markdown else None
+    return {"exists": path.exists(), "path": str(path), "markdown": markdown, "parsed": parsed}
+
+
+class ProfileRequest(BaseModel):
+    markdown: str
+
+
+@router.put("/profile")
+def put_profile(req: ProfileRequest) -> dict[str, Any]:
+    home = data_home()
+    try:
+        written = write_profile(home, req.markdown)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"saved": written["path"], "backup": written["backup"],
+            "parsed": _profile_view(parse_profile(req.markdown))}
+
+
+@router.post("/profile/cv")
+async def import_cv(request: Request, filename: str = "") -> dict[str, Any]:
+    """Raw CV bytes in the body (PDF/DOCX/TXT/MD); returns a draft profile, does not save it."""
+    if not filename:
+        raise HTTPException(400, "filename query parameter required")
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(400, "empty upload")
+    try:
+        return store_and_draft(data_home(), filename, raw)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc

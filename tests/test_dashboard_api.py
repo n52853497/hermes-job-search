@@ -92,3 +92,48 @@ def test_scan_endpoint_refuses_without_profile(home):
     client = make_client(module)
     res = client.post("/api/plugins/hermes-job-search/scan")
     assert res.status_code == 400
+
+
+CV_TEXT = """Lars Beispiel
+lars@example.invalid
+Hamburg
+
+Berufserfahrung
+Senior Data Engineer — Beispiel GmbH   2021 – 2024
+- Pipelines mit dbt und Airflow gebaut
+
+Kenntnisse
+Programmiersprachen: Python, SQL
+"""
+
+
+def test_profile_get_put_and_cv_import(profile_home):
+    module = load_plugin_api()
+    client = make_client(module)
+    base = "/api/plugins/hermes-job-search"
+
+    got = client.get(f"{base}/profile")
+    assert got.status_code == 200
+    body = got.json()
+    assert body["exists"] is True and "Lars Beispiel" in body["markdown"]
+    assert body["parsed"]["name"] == "Lars Beispiel"
+
+    put = client.put(f"{base}/profile", json={"markdown": "# Profil\n\n## Name\nNeuer Name\n"})
+    assert put.status_code == 200 and put.json()["parsed"]["name"] == "Neuer Name"
+    assert (profile_home / "profile.md").read_text(encoding="utf-8").startswith("# Profil\n\n## Name\nNeuer Name")
+    assert list((profile_home / "backups").glob("profile-*.md"))
+
+    up = client.post(f"{base}/profile/cv?filename=cv.txt", content=CV_TEXT.encode("utf-8"),
+                     headers={"content-type": "text/plain"})
+    assert up.status_code == 200
+    data = up.json()
+    assert data["draft"].startswith("# Profil") and "Beispiel GmbH" in data["draft"]
+    assert data["parsed"]["name"] == "Lars Beispiel"
+    assert any("prüfen" in hint for hint in data["hints"])
+    assert (profile_home / "cv" / "cv.txt").exists()
+    assert (profile_home / "cv" / "cv.txt.txt").exists()
+
+    bad = client.post(f"{base}/profile/cv?filename=cv.odt", content=b"x")
+    assert bad.status_code == 400
+    no_name = client.post(f"{base}/profile/cv", content=b"x")
+    assert no_name.status_code == 400

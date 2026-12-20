@@ -116,3 +116,37 @@ def test_scan_refuses_without_profile(home):
     result = call(ctx, "job_search_scan")
     assert result["ok"] is False
     assert "Kein Profil" in result["error"]
+
+
+CV_SAMPLE = """Lars Beispiel
+lars@example.invalid · Hamburg
+
+Berufserfahrung
+Senior Data Engineer — Beispiel GmbH   2021 – 2024
+- Pipelines mit dbt und Airflow gebaut
+
+Kenntnisse
+Programmiersprachen: Python, SQL
+"""
+
+
+def test_profile_tool_imports_cv_and_writes_markdown(profile_home, tmp_path):
+    ctx = registered(profile_home)
+    cv = tmp_path / "cv.txt"
+    cv.write_text(CV_SAMPLE, encoding="utf-8")
+
+    imported = call(ctx, "job_search_profile", cv_path=str(cv))
+    assert imported["ok"] is True
+    assert imported["saved"].endswith("profile.md")
+    assert imported["backup"]
+    assert "Beispiel GmbH" in (profile_home / "profile.md").read_text(encoding="utf-8")
+    assert (profile_home / "cv" / "cv.txt").exists()
+
+    draft_only = call(ctx, "job_search_profile", cv_path=str(cv), save=False)
+    assert draft_only["ok"] is True and "draft" in draft_only
+
+    written = call(ctx, "job_search_profile", markdown="# Profil\n\n## Name\nVon Hand\n")
+    assert written["ok"] is True and written["name"] == "Von Hand"
+
+    missing = call(ctx, "job_search_profile", cv_path=str(tmp_path / "gibtsnicht.txt"))
+    assert missing["ok"] is False and "nicht gefunden" in missing["error"]

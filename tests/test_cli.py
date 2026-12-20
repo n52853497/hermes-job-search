@@ -33,3 +33,17 @@ def test_scan_without_profile_fails_cleanly(home, capsys):
 def test_followups_empty(profile_home, capsys):
     assert main(["followups"]) == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+def test_profile_from_cv_writes_profile(profile_home, tmp_path, capsys):
+    from hermes_job_search.cli import main
+
+    cv = tmp_path / "cv.txt"
+    cv.write_text("Lars Beispiel\nBerufserfahrung\nSenior Data Engineer — Beispiel GmbH   2021 – 2024\n"
+                  "- Pipelines gebaut\nKenntnisse\nPython, SQL\n", encoding="utf-8")
+    code = main(["profile", "--from-cv", str(cv)])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and out["ok"] is True
+    assert out["parsed"]["name"] == "Lars Beispiel"
+    assert out["backup"]
+    assert (profile_home / "cv" / "cv.txt").exists()

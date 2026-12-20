@@ -7,9 +7,11 @@ posting description never floods the model context unless explicitly requested.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from .config import data_home, db_path, ensure_home, load_config, profile_path
+from .cv_import import store_and_draft, write_profile
 from .documents import generate_documents
 from .profile import TEMPLATE, load_profile
 from .scan import run_scan, score_unscored
@@ -161,6 +163,30 @@ def tool_profile(params: dict[str, Any] | None = None, **_kw: Any) -> str:
     params = params or {}
     home = data_home()
     path = profile_path(home)
+    cv_path = str(params.get("cv_path") or "").strip()
+    if cv_path:
+        src = Path(cv_path).expanduser()
+        if not src.is_file():
+            return _json(_result(False, error=f"Datei nicht gefunden: {src}"))
+        try:
+            draft = store_and_draft(home, src.name, src.read_bytes())
+        except ValueError as exc:
+            return _json(_result(False, error=str(exc)))
+        if params.get("save", True):
+            written = write_profile(home, draft["draft"])
+            return _json(_result(True, saved=written["path"], backup=written["backup"],
+                                cv=draft["saved"], hints=draft["hints"], parsed=draft["parsed"],
+                                note="Entwurf aus dem Lebenslauf gespeichert — mit dem Nutzer prüfen."))
+        return _json(_result(True, draft=draft["draft"], hints=draft["hints"], parsed=draft["parsed"]))
+    markdown = params.get("markdown")
+    if isinstance(markdown, str) and markdown.strip():
+        try:
+            written = write_profile(home, markdown)
+        except ValueError as exc:
+            return _json(_result(False, error=str(exc)))
+        profile = load_profile(home)
+        return _json(_result(True, saved=written["path"], backup=written["backup"],
+                            name=profile.name if profile else ""))
     if params.get("init") and not path.exists():
         home.mkdir(parents=True, exist_ok=True)
         path.write_text(TEMPLATE, encoding="utf-8")
@@ -290,10 +316,15 @@ def register(ctx) -> None:
         name="job_search_profile",
         toolset=TOOLSET,
         schema=_schema("job_search_profile",
-                       "Read the parsed profile facts. With init=true and no profile yet, write the template profile.md.",
-                       {"init": {"type": "boolean"}}),
+                       "Read the parsed profile facts. With init=true and no profile yet, write the template "
+                       "profile.md. With cv_path (PDF/DOCX/TXT/MD) draft profile.md from a CV (save=true by "
+                       "default, backup kept). With markdown write that profile.md content verbatim.",
+                       {"init": {"type": "boolean"},
+                        "cv_path": {"type": "string"},
+                        "save": {"type": "boolean"},
+                        "markdown": {"type": "string"}}),
         handler=_wrap(tool_profile),
-        description="Read profile facts or create the profile template.",
+        description="Read profile facts, import a CV into profile.md, or write profile.md.",
     )
     ctx.register_tool(
         name="job_search_document",

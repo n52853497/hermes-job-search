@@ -31,7 +31,9 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
 - **Interfaces** — 8 Hermes tools (`job_search_status`, `job_search_scan`,
   `job_search_jobs`, `job_search_get_job`, `job_search_score`, `job_search_track`,
   `job_search_profile`, `job_search_document`), CLI (`hermes-job-search …`) and a
-  dashboard tab "Job Search".
+  dashboard tab "Job Search" with a **Profil** tab: edit `profile.md` in the browser,
+  save (validated, previous version backed up under `backups/`), or upload a CV
+  (PDF/DOCX/TXT/MD) to draft the profile from it and review before saving.
 
 ## Data layout
 
@@ -42,12 +44,17 @@ profile.md      your facts — the source of truth, written by you or the agent
 config.json     sources and scan settings (created on first use)
 state.db        SQLite: jobs, scores, applications, meta (derived index)
 documents/      generated resumes and cover letters
+cv/             uploaded CVs and their extracted text (<name>.txt)
+backups/        previous profile.md versions
 ```
 
 `profile.md` is plain Markdown with the headings shown by
 `hermes-job-search profile --init` (name, contact, roles, skills, locations,
 exclusions, summary, experience, education, languages, projects). Nothing in it is
-ever invented; scoring and documents read only what is there.
+ever invented; scoring and documents read only what is there. A CV import drafts it
+from the CV text by heuristics (contact, roles from job titles, skills, experience
+entries, education, languages) and prints what it could not fill — review before
+saving.
 
 ## Install (Hermes plugin)
 
@@ -91,6 +98,7 @@ Tokens are the board slugs in the public URLs: `boards.greenhouse.io/<token>`,
 
 ```sh
 hermes-job-search profile                 # parsed profile facts
+hermes-job-search profile --from-cv ~/Documents/cv.pdf   # draft profile.md from a CV (PDF/DOCX/TXT/MD)
 hermes-job-search scan [--source ashby]   # scan + score new postings
 hermes-job-search list --min-score 4      # ranked postings
 hermes-job-search show <job_id>

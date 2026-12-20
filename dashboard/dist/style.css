@@ -111,6 +111,15 @@
   border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-bottom: 10px;
 }
 #hermes-job-search .js-followup { font-size: 13px; padding: 6px 0; border-bottom: 1px solid rgba(127, 127, 127, 0.15); }
+#hermes-job-search .js-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+#hermes-job-search label.js-btn { cursor: pointer; display: inline-flex; align-items: center; }
+#hermes-job-search .js-textarea {
+  width: 100%; min-height: 420px; box-sizing: border-box; resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55;
+  padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(127, 127, 127, 0.35);
+  background: transparent; color: inherit;
+}
+#hermes-job-search .js-callout li { margin: 2px 0; }
 @media (max-width: 640px) {
   #hermes-job-search .js-header { flex-direction: column; }
 }
