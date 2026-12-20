@@ -19,7 +19,7 @@ SUPPORTED_SUFFIXES = {".pdf", ".docx", ".txt", ".md", ".rtf"}
 MAX_CV_BYTES = 10 * 1024 * 1024
 
 _CV_SECTIONS: dict[str, set[str]] = {
-    "summary": {"profil", "profil und schwerpunkte", "zusammenfassung", "summary", "about me", "about",
+    "summary": {"profil", "kurzprofil", "profil und schwerpunkte", "zusammenfassung", "summary", "about me", "about",
                 "berufliches profil", "professional profile", "profile", "karriereprofil", "objective"},
     "experience": {"berufserfahrung", "erfahrung", "experience", "work experience", "professional experience",
                    "beruflicher werdegang", "werdegang", "employment", "employment history", "work history",
@@ -38,11 +38,16 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?:\+?\d[\d\s()/-]{6,}\d)")
 _LINK_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin|xing|github)\.com/[^\s,;)]+", re.I)
 _PLZ_RE = re.compile(r"\b\d{5}\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]+)?)")
-_DATE_RE = re.compile(
-    r"((?:(?:0?[1-9]|1[0-2])/(?:19|20)\d{2})|(?:19|20)\d{2})\s*(?:-|–|—|bis|to|until)\s*"
-    r"((?:(?:0?[1-9]|1[0-2])/(?:19|20)\d{2})|(?:19|20)\d{2}|heute|present|today|aktuell|current|now)", re.I)
+_MONTH = (r"(?:Jan(?:uar)?|Feb(?:ruar)?|Mär(?:z)?|Mrz|Apr(?:il)?|Mai|Jun(?:i)?|Jul(?:i)?|Aug(?:ust)?|"
+          r"Sep(?:t(?:ember)?)?|Okt(?:ober)?|Nov(?:ember)?|Dez(?:ember)?|"
+          r"January|February|March|April|May|June|July|August|September|October|November|December)")
+_DATE_POINT = rf"(?:{_MONTH}\.?\s+)?(?:(?:(?:0?[1-9]|1[0-2])/(?:19|20)\d{{2}})|(?:19|20)\d{{2}})"
+_DATE_END = rf"(?:{_DATE_POINT}|heute|present|today|aktuell|current|now|laufend)"
+_DATE_RE = re.compile(rf"({_DATE_POINT})\s*(?:-|–|—|bis|to|until)\s*({_DATE_END})", re.I)
 _SPLIT_RE = re.compile(r"\s+(?:[—–|·•-]|at|bei|@)\s+", re.I)
 _BULLET_CHARS = "•●▪◦·*-–— \t"
+_CONNECTORS = {"in", "im", "mit", "und", "oder", "der", "die", "das", "dem", "den", "des", "für", "von", "zu",
+               "zur", "zum", "am", "auf", "an", "bei", "aus", "and", "or", "the", "with", "for", "to", "of"}
 
 _KNOWN_SKILLS = (
     "Python", "SQL", "TypeScript", "JavaScript", "Java", "Go", "Rust", "C++", "C#", "Scala", "Kotlin",
@@ -118,6 +123,30 @@ def _section_of(line: str) -> str | None:
 
 def _clean(line: str) -> str:
     return re.sub(r"\s+", " ", line.strip().lstrip(_BULLET_CHARS).strip())
+
+
+def _continues(prev: str, cur: str) -> bool:
+    """Line-wrap heuristic: does ``cur`` continue the sentence in ``prev``?"""
+    if prev.endswith(("-", ",")):
+        return True
+    last_word = re.search(r"([A-Za-zÄÖÜäöüß]+)\.?\s*$", prev)
+    if last_word and last_word.group(1).lower() in _CONNECTORS:
+        return True
+    return bool(cur[:1].islower())
+
+
+def _join_wrapped(raw_lines: list[str]) -> list[str]:
+    """Merge PDF line wraps back into one line per bullet/entry (keeps inner spacing)."""
+    merged: list[str] = []
+    for raw in raw_lines:
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if merged and _continues(merged[-1], stripped):
+            merged[-1] = merged[-1] + (stripped if merged[-1].endswith("-") else " " + stripped)
+            continue
+        merged.append(stripped)
+    return merged
 
 
 def _split_title_company(text: str) -> tuple[str, str]:
@@ -198,14 +227,14 @@ def parse_cv(text: str) -> dict:
             current = sec if sec != "contact" else None
             continue
         if current:
-            sections[current].append(stripped)
+            sections[current].append(raw)
 
-    summary = " ".join(_clean(line) for line in sections["summary"]).strip()
+    summary = " ".join(_clean(line) for line in _join_wrapped(sections["summary"])).strip()
 
     experience: list[dict] = []
     entry: dict | None = None
-    for raw in sections["experience"]:
-        stripped = raw.strip()
+    for line in _join_wrapped(sections["experience"]):
+        stripped = line
         cleaned = _clean(stripped)
         if not cleaned:
             continue
@@ -227,31 +256,51 @@ def parse_cv(text: str) -> dict:
             continue
         entry["bullets"].append(cleaned)
     if not experience and sections["experience"]:
-        text_only = [_clean(line) for line in sections["experience"] if _clean(line)]
+        text_only = [_clean(line) for line in _join_wrapped(sections["experience"]) if _clean(line)]
         if text_only:
             experience.append({"title": "", "company": "", "period": "", "bullets": text_only})
 
-    education = [_clean(line) for line in sections["education"] if _clean(line)]
-    languages = [_clean(line) for line in sections["languages"] if _clean(line)]
+    education = [_clean(line) for line in _join_wrapped(sections["education"]) if _clean(line)]
+    languages = [_clean(line) for line in _join_wrapped(sections["languages"]) if _clean(line)]
     if not languages:
         known = re.findall(r"\b(Deutsch|Englisch|German|English|Französisch|French|Spanisch|Spanish|"
                            r"Italienisch|Italian|Niederländisch|Dutch|Polnisch|Polish)\b[^\n,;|]{0,30}", text)
         languages = list(dict.fromkeys(m.strip(" -–—:") for m in known))[:6]
 
+    extra_languages: list[str] = []
     skills: list[str] = []
-    for raw in sections["skills"]:
-        cleaned = _clean(raw)
+    for raw_line in _join_wrapped(sections["skills"]):
+        stripped = raw_line.strip()
+        cleaned = _clean(stripped)
         if not cleaned:
             continue
+        label = ""
+        body = cleaned
         if ":" in cleaned and len(cleaned.partition(":")[0].strip()) <= 30:
-            head, _, tail = cleaned.partition(":")
-            items = [item.strip() for item in re.split(r"[,;]", tail) if item.strip()]
-            if items:
-                skills.append(f"{head.strip()}: {', '.join(items)}")
-                continue
-        items = [item.strip(" -–—:") for item in re.split(r"[,;]", cleaned) if item.strip()]
+            label, _, body = cleaned.partition(":")
+            label = label.strip()
+        else:
+            m = re.match(r"^(.{1,30}?)\s{2,}(\S.*)$", stripped)
+            if m:
+                label, body = m.group(1).strip(), m.group(2)
+        if label.lower() in {"sprachen", "languages", "sprachkenntnisse"}:
+            items = [item.strip(" -–—:") for item in re.split(r"[,;]", body) if item.strip()]
+            extra_languages.extend(items)
+            continue
+        items = [item.strip(" -–—:") for item in re.split(r"[,;]", body) if item.strip()]
         if items:
-            skills.append("Skills: " + ", ".join(items) if not cleaned.lower().startswith("skills:") else cleaned)
+            if label:
+                skills.append(f"{label}: {', '.join(items)}")
+            elif cleaned.lower().startswith("skills:"):
+                skills.append(cleaned)
+            else:
+                skills.append("Skills: " + ", ".join(items))
+    if extra_languages:
+        bases = {item.split("(")[0].strip().lower() for item in extra_languages if item.strip()}
+        languages = [item for item in languages if item.split("(")[0].strip().lower() not in bases]
+        for item in extra_languages:
+            if item not in languages:
+                languages.append(item)
     if not skills:
         found = [skill for skill in _KNOWN_SKILLS if re.search(rf"(?<![A-Za-z0-9+#]){re.escape(skill)}(?![A-Za-z0-9+#])",
                                                                 text)]
@@ -260,8 +309,8 @@ def parse_cv(text: str) -> dict:
 
     projects: list[dict] = []
     proj: dict | None = None
-    for raw in sections["projects"]:
-        stripped = raw.strip()
+    for raw in _join_wrapped(sections["projects"]):
+        stripped = raw
         cleaned = _clean(stripped)
         if not cleaned:
             continue
@@ -281,6 +330,16 @@ def parse_cv(text: str) -> dict:
         stripped = re.sub(r"^(senior|junior|lead|principal|staff)\s+", "", title).strip()
         if stripped and stripped not in roles:
             roles.append(stripped)
+    if has_sections and len(nonempty) >= 2:
+        headline = nonempty[1]
+        if ("@" not in headline and "http" not in headline.lower()
+                and not any(ch.isdigit() for ch in headline) and len(headline) <= 80
+                and not _section_of(headline)):
+            first = re.split(r"\s*[·|]\s*|\s+[–—]\s+", headline)[0].strip().lower()
+            if first and len(first.split()) <= 4:
+                if first in roles:
+                    roles.remove(first)
+                roles.insert(0, first)
     if not roles:
         target = re.search(r"(?:Zielrolle|Zielposition|Gesuchte Position|Target role)\s*:\s*(.+)", text, re.I)
         if target:

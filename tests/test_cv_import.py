@@ -146,3 +146,42 @@ def test_write_profile_backs_up_previous_version(profile_home):
 def test_write_profile_rejects_empty(home):
     with pytest.raises(ValueError, match="empty profile"):
         write_profile(home, "   \n")
+
+
+def test_month_ranges_wrapped_lines_and_sprachen_label():
+    text = (
+        "Erika Musterfrau\n"
+        "Softwareentwicklerin · Java · Angular\n"
+        "erika@example.invalid · Berlin\n\n"
+        "KURZPROFIL\n"
+        "Entwicklerin mit Erfahrung in\n"
+        "der Full-Stack-Entwicklung.\n\n"
+        "BERUFSERFAHRUNG\n"
+        "Entwicklerin · Beispiel GmbH, Berlin                          Mai 2024 – heute\n"
+        "   Weiterentwicklung einer Anwendung mit Codeerstellung, Code-Review, Tests und Refactoring\n"
+        "   im Entwicklungsalltag\n"
+        "   Unit-Tests (JUnit) und Integrationstests in\n"
+        "   Frontend und Backend\n"
+        "Technologien: Java, Spring Boot, PostgreSQL, Kubernetes\n"
+        "Softwareentwicklerin · Andere AG, Berlin                      Juni 2018 – Dez. 2023\n"
+        "   REST-\n"
+        "   APIs, Microservices\n\n"
+        "KENNTNISSE\n"
+        "Sehr gute Kenntnisse       Java, TypeScript, Angular,\n"
+        "                           PostgreSQL, AWS\n"
+        "Grundkenntnisse            Python, React\n"
+        "Sprachen                   Deutsch (Muttersprache), Englisch (fließend)\n"
+    )
+    data = parse_cv(text)
+    assert data["roles"][0] == "softwareentwicklerin"
+    assert data["summary"] == "Entwicklerin mit Erfahrung in der Full-Stack-Entwicklung."
+    assert [e["period"] for e in data["experience"]] == ["Mai 2024–heute", "Juni 2018–Dez. 2023"]
+    assert data["experience"][0]["company"] == "Beispiel GmbH, Berlin"
+    assert data["experience"][0]["bullets"][0].endswith("im Entwicklungsalltag")
+    assert data["experience"][0]["bullets"][1] == "Unit-Tests (JUnit) und Integrationstests in Frontend und Backend"
+    assert data["experience"][1]["bullets"][0] == "REST-APIs, Microservices"
+    assert data["skills"] == [
+        "Sehr gute Kenntnisse: Java, TypeScript, Angular, PostgreSQL, AWS",
+        "Grundkenntnisse: Python, React",
+    ]
+    assert data["languages"] == ["Deutsch (Muttersprache)", "Englisch (fließend)"]
