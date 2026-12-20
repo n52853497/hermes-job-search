@@ -144,7 +144,7 @@ def cmd_followups(args: argparse.Namespace) -> int:
 def cmd_document(args: argparse.Namespace) -> int:
     try:
         with _store() as store:
-            OUT(generate_documents(data_home(), store, args.job_id))
+            OUT(generate_documents(data_home(), store, args.job_id, language=args.lang))
     except (KeyError, FileNotFoundError) as exc:
         OUT({"ok": False, "error": str(exc)})
         return 1
@@ -195,6 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("document", help="generate resume + cover letter")
     p.add_argument("job_id")
+    p.add_argument("--lang", choices=["de", "en"], default=None,
+                   help="document language (default: config documents.language)")
     p.set_defaults(func=cmd_document)
     return parser
 

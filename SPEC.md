@@ -1,6 +1,6 @@
 # Spec hermes-job-search
 
-Status: ENTWURF   <!-- nach Abnahme: ABGENOMMEN <Datum> @ <commit>. Entscheidungen: F1 A, F2 C -->
+Status: ENTWURF   <!-- nach Abnahme: ABGENOMMEN <Datum> @ <commit>. Entscheidungen: Dokumentensprache wählbar (de/en); Versand nur mit expliziter Approval, nicht in v1 -->
 
 ## Für wen und wozu
 Für eine Person (Lars), die ihre Jobsuche lokal und nachvollziehbar führen will:
@@ -42,4 +42,15 @@ ableiten. Agent-nativ (Hermes-Tools), zusätzlich als Tab im Hermes-Dashboard un
 2. Tool-Sprache: a) englische Tool-Namen, deutscher Text ★ b) alles deutsch
 3. BA-Quelle in v1: a) opt-in wie gebaut (Standard aus) ★ b) nicht ausliefern
 4. PDF-Ausgabe: a) eigener Text-PDF-Writer + HTML ★ b) nur Markdown/HTML, PDF später
-5. Dokumentensprache: a) Deutsch ★ b) Englisch (zweisprachig später)
+5. Dokumentensprache: **entschieden (Lars, 2026-12-20)** — wählbar `de`/`en`; Default `de` in `config.json` (`documents.language`), pro Aufruf überschreibbar (`job_search_document language=…`, `hermes-job-search document <id> --lang en`). Weitere Sprachen (z. B. `fr`) über denselben Label-Block in `documents.py` ergänzbar.
+
+## Versand (geprüft, nicht in v1)
+
+Frage Lars: „wäre nach Abnahme sogar ein automatischer Versand möglich — natürlich erst nach Approval durch den Benutzer?“
+Antwort: **ja, technisch möglich, aber bewusst nicht Teil von v1**. Machbar ist ein Versand über das eigene SMTP-Postfach (stdlib `smtplib` + `email`, Zugangsdaten nur aus lokaler, git-ignorierter Datei / Passwort-Manager, nie im Repo). Ein Portal-Formularversand (StepStone, LinkedIn & Co.) ist nicht robust automatisierbar — Scraping/Login-Bots sind gegen AGB und brechen ständig; dafür gibt es v1 nicht.
+Design-Regeln, falls v2 das baut:
+- Ein Versand ist **nie** automatisch im Scan/Dokumenten-Schritt; er braucht einen eigenen Aufruf mit expliziter Bestätigung pro Bewerbung (Draft → Lars sieht Empfänger, Betreff, Text und Anhänge → bestätigt → Versand; doppelte Bestätigung nötig, kein „alle senden“).
+- Anhänge sind die generierten PDFs aus `documents/<firma>-<titel>-<id>/<lang>/`.
+- Nach dem Versand wird der Tracker-Status auf `applied` gesetzt (mit Notiz „gesendet per SMTP an …“), Follow-up wie üblich.
+- Fehlt die Bestätigung oder die SMTP-Konfiguration, bleibt nur der Entwurf; keine stillen Sends, kein Retry ohne Ansage.
+Entscheidung für v2: a) SMTP-Versand mit Bestätigungs-Gate ★ b) nur Entwurf + manueller Versand durch Lars c) beides getrennt konfigurierbar. Umsetzung erst nach Spec-Abnahme und nur mit expliziter Lars-Freigabe der SMTP-Zugangsdaten.

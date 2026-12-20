@@ -25,6 +25,9 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
 - **Documents** — a tailored resume and cover letter per posting, built only from
   `profile.md` facts: bullets are selected by overlap with the posting, never
   rewritten into new claims. Output: Markdown, self-contained HTML and a text PDF.
+  Language is selectable (`de`/`en`): default from `config.json` (`documents.language`),
+  overridable per call (`language=` on the tool, `--lang` on the CLI). Nothing is sent —
+  sending stays manual.
 - **Interfaces** — 8 Hermes tools (`job_search_status`, `job_search_scan`,
   `job_search_jobs`, `job_search_get_job`, `job_search_score`, `job_search_track`,
   `job_search_profile`, `job_search_document`), CLI (`hermes-job-search …`) and a
@@ -76,7 +79,8 @@ $EDITOR ~/.hermes/job-search/profile.md
     "arbeitsagentur": {"enabled": false, "was": [], "wo": "", "umkreis": 25}
   },
   "scan": {"title_filter": true, "max_jobs_per_board": 200},
-  "tracker": {"followup_days": 7}
+  "tracker": {"followup_days": 7},
+  "documents": {"language": "de"}
 }
 ```
 
@@ -94,7 +98,7 @@ hermes-job-search score [<job_id>]
 hermes-job-search track <job_id> --status applied --notes "..."
 hermes-job-search track --application-id 3 --status interview
 hermes-job-search followups               # due follow-ups
-hermes-job-search document <job_id>       # resume + cover letter (md/html/pdf)
+hermes-job-search document <job_id> --lang en   # resume + cover letter (md/html/pdf), language de|en
 ```
 
 ## Agent tools

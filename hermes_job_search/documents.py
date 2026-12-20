@@ -65,24 +65,78 @@ def _ordered_skill_groups(profile: Profile, job_text: str) -> list[tuple[str, li
     return groups
 
 
-def render_resume_markdown(job: dict[str, Any], profile: Profile) -> str:
+LANGUAGES = ("de", "en")
+
+_LABELS: dict[str, dict[str, str]] = {
+    "de": {
+        "resume_default": "Lebenslauf",
+        "target": "Zielrolle",
+        "profile": "Profil",
+        "skills": "Kenntnisse",
+        "experience": "Berufserfahrung",
+        "education": "Ausbildung",
+        "languages": "Sprachen",
+        "projects": "Projekte",
+        "role_default": "die ausgeschriebene Stelle",
+        "company_default": "Ihr Unternehmen",
+        "subject": "Betreff: Bewerbung als {title}",
+        "salutation": "Sehr geehrte Damen und Herren,",
+        "opening": "die Stelle als {title} bei {company} passt zu meinem Profil. ",
+        "focus": "Die Schwerpunkte des Profils decken sich mit der Ausschreibung: {focus}. ",
+        "cv_note": "Im beigefügten Lebenslauf finden Sie die Stationen und Aufgaben im Detail.",
+        "bullets_intro": "Aus meiner bisherigen Arbeit nenne ich zwei Punkte, die für diese Rolle zählen:",
+        "closing_sentence": "Über ein Gespräch freue ich mich.",
+        "signoff": "Mit freundlichen Grüßen",
+    },
+    "en": {
+        "resume_default": "Resume",
+        "target": "Target role",
+        "profile": "Profile",
+        "skills": "Skills",
+        "experience": "Experience",
+        "education": "Education",
+        "languages": "Languages",
+        "projects": "Projects",
+        "role_default": "the advertised role",
+        "company_default": "your company",
+        "subject": "Subject: Application for {title}",
+        "salutation": "Dear Hiring Manager,",
+        "opening": "the {title} role at {company} matches my profile. ",
+        "focus": "My profile covers the areas your posting asks for: {focus}. ",
+        "cv_note": "The attached resume lists my roles and responsibilities in detail.",
+        "bullets_intro": "Two points from my previous work that are relevant to this role:",
+        "closing_sentence": "I would welcome the opportunity to talk.",
+        "signoff": "Kind regards",
+    },
+}
+
+
+def normalize_language(value: str | None) -> str:
+    """Return a supported document language; anything unknown falls back to ``de``."""
+    lang = (value or "de").strip().lower()[:2]
+    return lang if lang in LANGUAGES else "de"
+
+
+def render_resume_markdown(job: dict[str, Any], profile: Profile, language: str = "de") -> str:
+    lang = normalize_language(language)
+    L = _LABELS[lang]
     title = str(job.get("title") or "").strip()
     company = str(job.get("company") or "").strip()
     job_text = f"{title}\n{job.get('description') or ''}"
 
-    lines: list[str] = [f"# {profile.name or 'Lebenslauf'}", ""]
+    lines: list[str] = [f"# {profile.name or L['resume_default']}", ""]
     contact = _contact_line(profile)
     if contact:
         lines += [contact, ""]
     if title or company:
         target = " — ".join(part for part in (title, company) if part)
-        lines += [f"**Zielrolle:** {target}", ""]
+        lines += [f"**{L['target']}:** {target}", ""]
     if profile.summary:
-        lines += ["## Profil", "", profile.summary, ""]
+        lines += [f"## {L['profile']}", "", profile.summary, ""]
 
     groups = _ordered_skill_groups(profile, job_text)
     if groups:
-        lines += ["## Kenntnisse", ""]
+        lines += [f"## {L['skills']}", ""]
         for label, items in groups:
             if not items:
                 continue
@@ -92,7 +146,7 @@ def render_resume_markdown(job: dict[str, Any], profile: Profile) -> str:
 
     selected = select_bullets(profile, job_text)
     if profile.experience:
-        lines += ["## Berufserfahrung", ""]
+        lines += [f"## {L['experience']}", ""]
         by_ctx: dict[str, list[str]] = {}
         for ctx, bullet in selected:
             by_ctx.setdefault(ctx, []).append(bullet)
@@ -108,17 +162,19 @@ def render_resume_markdown(job: dict[str, Any], profile: Profile) -> str:
             lines.append("")
 
     if profile.education:
-        lines += ["## Ausbildung", ""] + [f"- {item}" for item in profile.education] + [""]
+        lines += [f"## {L['education']}", ""] + [f"- {item}" for item in profile.education] + [""]
     if profile.languages:
-        lines += ["## Sprachen", ""] + [f"- {item}" for item in profile.languages] + [""]
+        lines += [f"## {L['languages']}", ""] + [f"- {item}" for item in profile.languages] + [""]
     if profile.projects:
-        lines += ["## Projekte", ""] + [f"- {item}" for item in profile.projects] + [""]
+        lines += [f"## {L['projects']}", ""] + [f"- {item}" for item in profile.projects] + [""]
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_cover_letter_markdown(job: dict[str, Any], profile: Profile, today: date | None = None) -> str:
-    title = str(job.get("title") or "").strip() or "die ausgeschriebene Stelle"
-    company = str(job.get("company") or "").strip() or "Ihr Unternehmen"
+def render_cover_letter_markdown(job: dict[str, Any], profile: Profile, today: date | None = None,
+                                 language: str = "de") -> str:
+    L = _LABELS[normalize_language(language)]
+    title = str(job.get("title") or "").strip() or L["role_default"]
+    company = str(job.get("company") or "").strip() or L["company_default"]
     location = str(job.get("location") or "").strip()
     job_text = f"{title}\n{job.get('description') or ''}"
     day = today or date.today()
@@ -128,19 +184,18 @@ def render_cover_letter_markdown(job: dict[str, Any], profile: Profile, today: d
     bullets = select_bullets(profile, job_text, max_bullets=2)
 
     lines: list[str] = [profile.name or "", _contact_line(profile), "", company, location, "",
-                        day.strftime("%d.%m.%Y"), "", f"**Betreff: Bewerbung als {title}**", "",
-                        "Sehr geehrte Damen und Herren,", ""]
+                        day.strftime("%d.%m.%Y"), "", f"**{L['subject'].format(title=title)}**", "",
+                        L["salutation"], ""]
 
     paragraph = (
-        f"die Stelle als {title} bei {company} passt zu meinem Profil. "
-        + (f"Die Schwerpunkte des Profils decken sich mit der Ausschreibung: {focus}. " if focus else "")
-        + "Im beigefügten Lebenslauf finden Sie die Stationen und Aufgaben im Detail."
+        L["opening"].format(title=title, company=company)
+        + (L["focus"].format(focus=focus) if focus else "")
+        + L["cv_note"]
     )
     lines += [paragraph, ""]
 
     if bullets:
-        intro = "Aus meiner bisherigen Arbeit nenne ich zwei Punkte, die für diese Rolle zählen:"
-        lines += [intro, ""]
+        lines += [L["bullets_intro"], ""]
         for ctx, bullet in bullets:
             where = f" ({ctx})" if ctx else ""
             lines += [f"- {bullet}{where}"]
@@ -149,7 +204,7 @@ def render_cover_letter_markdown(job: dict[str, Any], profile: Profile, today: d
     if profile.summary:
         lines += [profile.summary.replace("\n", " "), ""]
 
-    lines += ["Über ein Gespräch freue ich mich.", "", "Mit freundlichen Grüßen", "", profile.name or ""]
+    lines += [L["closing_sentence"], "", L["signoff"], "", profile.name or ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -158,7 +213,7 @@ def _inline(text: str) -> str:
     return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
 
 
-def markdown_to_html(title: str, markdown: str) -> str:
+def markdown_to_html(title: str, markdown: str, language: str = "de") -> str:
     body: list[str] = []
     in_list = False
     for raw in markdown.splitlines():
@@ -191,7 +246,7 @@ def markdown_to_html(title: str, markdown: str) -> str:
         "@media print{body{margin:1.5cm;max-width:none}}"
     )
     return (
-        "<!doctype html>\n<html lang=\"de\"><head><meta charset=\"utf-8\">"
+        f"<!doctype html>\n<html lang=\"{normalize_language(language)}\"><head><meta charset=\"utf-8\">"
         f"<title>{_inline(title)}</title><style>{css}</style></head><body>\n"
         + "\n".join(body)
         + "\n</body></html>\n"
@@ -310,7 +365,7 @@ def _slug(text: str) -> str:
 
 
 def generate_documents(home: Path | str | None, store: Any, job_id: str,
-                       profile: Profile | None = None) -> dict[str, Any]:
+                       profile: Profile | None = None, language: str | None = None) -> dict[str, Any]:
     home = Path(home) if home else data_home()
     job = store.get_job(job_id)
     if not job:
@@ -318,19 +373,25 @@ def generate_documents(home: Path | str | None, store: Any, job_id: str,
     profile = profile or load_profile(home)
     if profile is None:
         raise FileNotFoundError(f"kein Profil unter {home / 'profile.md'}")
+    if language is None:
+        from .config import load_config
+        cfg = load_config(home)
+        language = (cfg.get("documents") or {}).get("language") or "de"
+    lang = normalize_language(language)
 
-    folder = documents_dir(home) / f"{_slug(job.get('company', ''))}-{_slug(job.get('title', ''))}-{job_id[:8]}"
+    folder = documents_dir(home) / f"{_slug(job.get('company', ''))}-{_slug(job.get('title', ''))}-{job_id[:8]}" / lang
     folder.mkdir(parents=True, exist_ok=True)
 
-    resume_md = render_resume_markdown(job, profile)
-    letter_md = render_cover_letter_markdown(job, profile)
+    resume_md = render_resume_markdown(job, profile, language=lang)
+    letter_md = render_cover_letter_markdown(job, profile, language=lang)
     paths: dict[str, str] = {}
     for name, md in (("resume", resume_md), ("cover_letter", letter_md)):
         md_path = folder / f"{name}.md"
         html_path = folder / f"{name}.html"
         pdf_path = folder / f"{name}.pdf"
         md_path.write_text(md, encoding="utf-8")
-        html_path.write_text(markdown_to_html(f"{name} — {job.get('title', '')}", md), encoding="utf-8")
+        html_path.write_text(markdown_to_html(f"{name} — {job.get('title', '')}", md, language=lang),
+                             encoding="utf-8")
         pdf_path.write_bytes(minimal_pdf(markdown_to_lines(md)))
         paths[name] = {"md": str(md_path), "html": str(html_path), "pdf": str(pdf_path)}
-    return {"folder": str(folder), "resume": paths["resume"], "cover_letter": paths["cover_letter"]}
+    return {"folder": str(folder), "language": lang, "resume": paths["resume"], "cover_letter": paths["cover_letter"]}

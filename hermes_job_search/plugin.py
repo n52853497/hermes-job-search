@@ -193,7 +193,8 @@ def tool_document(params: dict[str, Any], **_kw: Any) -> str:
         return _json(_result(False, error="job_id angeben"))
     try:
         with _store() as store:
-            result = generate_documents(data_home(), store, job_id)
+            result = generate_documents(data_home(), store, job_id,
+                                        language=params.get("language") or None)
     except (KeyError, FileNotFoundError) as exc:
         return _json(_result(False, error=str(exc)))
     return _json(_result(True, **result,
@@ -299,7 +300,10 @@ def register(ctx) -> None:
         toolset=TOOLSET,
         schema=_schema("job_search_document",
                        "Generate a tailored resume and cover letter (Markdown, HTML, PDF) for a job from profile facts only.",
-                       {"job_id": {"type": "string"}}, ["job_id"]),
+                       {"job_id": {"type": "string"},
+                        "language": {"type": "string", "enum": ["de", "en"],
+                                     "description": "Dokumentensprache (Default: config documents.language)"}},
+                       ["job_id"]),
         handler=_wrap(tool_document),
         description="Generate resume and cover letter drafts for a job.",
     )

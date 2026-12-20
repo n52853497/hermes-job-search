@@ -96,4 +96,38 @@ def test_generate_documents_writes_md_html_pdf(profile_home):
             assert len(data) > 50
     assert open(result["resume"]["pdf"], "rb").read().startswith(b"%PDF")
     assert "Acme" in open(result["resume"]["md"], encoding="utf-8").read()
+    assert result["language"] == "de"
+    store.close()
+
+
+def test_english_documents_use_english_labels(profile_home):
+    profile = load_profile(profile_home)
+    job = {"title": "Senior Data Engineer", "company": "Acme", "location": "Hamburg",
+           "description": "Python dbt Kubernetes"}
+    resume = render_resume_markdown(job, profile, language="en")
+    assert "Target role:** Senior Data Engineer — Acme" in resume
+    assert "## Skills" in resume and "## Experience" in resume and "## Education" in resume
+    assert "## Kenntnisse" not in resume and "## Berufserfahrung" not in resume
+    letter = render_cover_letter_markdown(job, profile, today=date(2026, 12, 20), language="en")
+    assert "Subject: Application for Senior Data Engineer" in letter
+    assert "Dear Hiring Manager," in letter and "Kind regards" in letter
+    assert "Mit freundlichen Grüßen" not in letter
+    html = markdown_to_html("Resume", resume, language="en")
+    assert '<html lang="en">' in html
+
+
+def test_document_language_defaults_to_config_and_accepts_override(profile_home):
+    import json
+    cfg_path = profile_home / "config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+    cfg.setdefault("documents", {})["language"] = "en"
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    store, jid = setup_job(profile_home)
+    from_config = generate_documents(profile_home, store, jid)
+    assert from_config["language"] == "en"
+    assert "## Skills" in open(from_config["resume"]["md"], encoding="utf-8").read()
+    override = generate_documents(profile_home, store, jid, language="de")
+    assert override["language"] == "de"
+    assert "## Kenntnisse" in open(override["resume"]["md"], encoding="utf-8").read()
+    assert generate_documents(profile_home, store, jid, language="xx")["language"] == "de"
     store.close()

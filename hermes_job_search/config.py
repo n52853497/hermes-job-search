@@ -52,6 +52,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "tracker": {
         "followup_days": 7,
     },
+    "documents": {
+        # Default language for generated resume and cover letter: "de" or "en".
+        "language": "de",
+    },
 }
 
 
