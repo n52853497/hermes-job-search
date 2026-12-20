@@ -37,11 +37,11 @@ ableiten. Agent-nativ (Hermes-Tools), zusätzlich als Tab im Hermes-Dashboard un
   career-ops ist MIT (Ideen/Prinzipien).
 - Kosten: keine (lokal, keine Modell-Aufrufe im Kern).
 
-## Offene Fragen (mit Voreinstellung ★)
-1. Repo-Name/Sichtbarkeit/Lizenz: a) `hermes-job-search`, public, MIT ★ b) privat, später public c) anderer Name/Lizenz
-2. Tool-Sprache: a) englische Tool-Namen, deutscher Text ★ b) alles deutsch
-3. BA-Quelle in v1: a) opt-in wie gebaut (Standard aus) ★ b) nicht ausliefern
-4. PDF-Ausgabe: a) eigener Text-PDF-Writer + HTML ★ b) nur Markdown/HTML, PDF später
+## Entscheidungen (Abnahme 1, Lars 2026-12-20)
+1. Repo/Lizenz: **entschieden** — `n52853497/hermes-job-search`, public, **MIT** bestätigt (LICENSE liegt bei).
+2. Tool-Sprache: **entschieden** — englische Tool-Namen (`job_search_*`), deutscher Text in Antworten/Feedback.
+3. BA-Quelle in v1: **entschieden** — opt-in wie gebaut (Adapter vorhanden, Standard aus, in `config.json` aktivierbar).
+4. PDF-Ausgabe: **entschieden** — eigener Text-PDF-Writer + HTML (keine Fremdbibliothek), zusätzlich Markdown.
 5. Dokumentensprache: **entschieden (Lars, 2026-12-20)** — wählbar `de`/`en`; Default `de` in `config.json` (`documents.language`), pro Aufruf überschreibbar (`job_search_document language=…`, `hermes-job-search document <id> --lang en`). Weitere Sprachen (z. B. `fr`) über denselben Label-Block in `documents.py` ergänzbar.
 
 ## Versand (geprüft, nicht in v1)

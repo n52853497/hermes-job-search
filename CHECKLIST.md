@@ -4,8 +4,8 @@ Nova hakt ab. Stand gilt aus dieser Datei, nicht aus dem Chat.
 
 ## Stufen
 - [ ] 0 Vorprüfung `docs/vorpruefung.md` — Lars gelesen
-- [ ] 1 Gerüst committet (`git ls-files` geprüft)
-- [ ] 2 Spec — **Abnahme 1** (Status-Zeile mit Commit in `SPEC.md`)
+- [x] 1 Gerüst committet (`git ls-files` geprüft) — e09a376
+- [x] 2 Spec — **Abnahme 1** (2026-12-20, alle 5 Fragen entschieden, Status in `SPEC.md`)
 - [ ] 2b Gestaltung — **Abnahme 2** (nur mit Oberfläche)
 - [ ] 3 Aufträge v1 (Liste unten)
 - [ ] 4 Prüfung bestanden, gemergt
