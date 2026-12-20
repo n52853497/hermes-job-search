@@ -25,7 +25,10 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   (dashboard, `job_search_get_job`, `show`). Duplicates never inflate the list.
 - **Scoring** — deterministic 1.0–5.0 baseline (half steps) from word-boundary
   matches against role, skills, location and exclusions, with a reason list and a
-  skill-gap list. An agent may replace it with its own judgment; the score keeps
+  skill-gap list. Generic wording in postings counts for the concrete CV skill via
+  `SKILL_ALIASES` in `lexicon.py` (e.g. SQL/Datenbanken → PostgreSQL/MySQL,
+  Schnittstellen/REST → REST-APIs, Git → GitLab), so they neither appear as false
+  gaps nor miss the skill score. An agent may replace it with its own judgment; the score keeps
   `scorer: rules|agent` so the two never blur.
 - **Tracker** — statuses `saved, draft, applied, interview, offer, rejected,
   withdrawn`, a follow-up date (auto-scheduled when you set `applied`), due

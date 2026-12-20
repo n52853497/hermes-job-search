@@ -38,6 +38,39 @@ DEFAULT_LEXICON = [
 ]
 
 
+# A profile skill covers these terms too. Keeps generic wording in postings
+# ("SQL", "Datenbanken", "Schnittstellen") matched to concrete CV skills
+# (PostgreSQL, MySQL, REST-APIs) instead of showing up as fake gaps.
+SKILL_ALIASES: dict[str, list[str]] = {
+    "postgresql": ["postgres", "sql", "datenbank", "datenbanken", "rdbms"],
+    "mysql": ["sql", "datenbank", "datenbanken", "rdbms"],
+    "sql": ["datenbank", "datenbanken", "rdbms"],
+    "rest-apis": ["rest", "rest-api", "rest apis", "rest-endpunkt", "rest-endpunkte",
+                  "api", "apis", "schnittstelle", "schnittstellen", "web-service", "webservice"],
+    "spring boot": ["spring", "springboot"],
+    "angular": ["angularjs"],
+    "kubernetes": ["k8s"],
+    "aws": ["amazon web services"],
+    "javascript": ["js"],
+    "typescript": ["ts"],
+    "html5": ["html"],
+    "gitlab": ["git", "gitlab ci"],
+}
+
+
+def skill_terms(skills: list[str]) -> list[str]:
+    """Skill spellings plus their aliases (for gap coverage)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for skill in skills:
+        for term in [skill, *SKILL_ALIASES.get(skill.lower(), [])]:
+            key = term.lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(term)
+    return out
+
+
 def gap_terms(text: str, known_terms: list[str], lexicon: list[str] | None = None) -> list[str]:
     """Lexicon terms present in ``text`` that none of ``known_terms`` covers."""
     import re
@@ -52,6 +85,8 @@ def gap_terms(text: str, known_terms: list[str], lexicon: list[str] | None = Non
     gaps: list[str] = []
     for term in lexicon if lexicon is not None else DEFAULT_LEXICON:
         t = term.lower()
+        if len(t) < 2:  # single-letter entries ("r") produce noise, not signal
+            continue
         if has(t, lower) and not any(has(k, t) or has(t, k) for k in known if k):
             gaps.append(t)
     return gaps

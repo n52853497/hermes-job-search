@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .lexicon import gap_terms
+from .lexicon import SKILL_ALIASES, gap_terms, skill_terms
 
 VERDICT_APPLY = "apply"
 VERDICT_CONSIDER = "consider"
@@ -66,7 +66,10 @@ def score_job(job: dict[str, Any], profile: Any, lexicon: list[str] | None = Non
         title_match = 0.0
         reasons.append("Keine Profilrolle im Titel oder Text")
 
-    skill_hits = [s for s in profile.skills if contains(s, text)]
+    skill_hits = [
+        s for s in profile.skills
+        if any(contains(term, text) for term in [s, *SKILL_ALIASES.get(s.lower(), [])])
+    ]
     skill_ratio = min(1.0, len(skill_hits) / 6.0)
     if skill_hits:
         shown = ", ".join(skill_hits[:8])
@@ -90,7 +93,7 @@ def score_job(job: dict[str, Any], profile: Any, lexicon: list[str] | None = Non
     elif not location:
         reasons.append("Kein Standort angegeben")
 
-    gaps = gap_terms(f"{title}\n{description}", profile.skills, lexicon)
+    gaps = gap_terms(f"{title}\n{description}", skill_terms(profile.skills), lexicon)
     gap_penalty = min(1.0, 0.15 * len(gaps))
     if gaps:
         reasons.append(f"{len(gaps)} Lücke(n): " + ", ".join(gaps[:5]))

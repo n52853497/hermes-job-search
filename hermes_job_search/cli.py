@@ -131,6 +131,9 @@ def cmd_score(args: argparse.Namespace) -> int:
                              result["gaps"], scorer="rules")
             OUT({"job_id": args.job_id, **result})
             return 0
+        if getattr(args, "all", False):
+            store.conn.execute("DELETE FROM scores WHERE scorer != 'agent'")
+            store.conn.commit()
         count = score_unscored(store, profile)
     OUT({"scored": count})
     return 0
@@ -211,6 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("score", help="score one job or all unscored")
     p.add_argument("job_id", nargs="?")
+    p.add_argument("--all", action="store_true", help="rescore every job (keeps agent scores)")
     p.set_defaults(func=cmd_score)
 
     p = sub.add_parser("track", help="create or update an application")

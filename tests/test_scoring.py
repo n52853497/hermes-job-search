@@ -83,3 +83,24 @@ def test_word_boundaries_avoid_false_skill_hits():
     result = score_job({"title": "Data Engineer", "description": "We use RUST and GO"}, profile)
     assert "SQL" not in [g for g in result["gaps"]]  # gap list uses lexicon, not profile
     assert any("Rolle" in r for r in result["reasons"])
+
+
+def test_generic_terms_match_cv_skills_without_fake_gaps():
+    from conftest import SAMPLE_PROFILE
+
+    from hermes_job_search.profile import parse_profile
+    from hermes_job_search.scoring import score_job
+
+    text = SAMPLE_PROFILE.replace(
+        "- Programmiersprachen: Python, SQL, TypeScript",
+        "- Programmiersprachen: Python, TypeScript\n- Datenbanken: MySQL\n- Schnittstellen: REST-APIs",
+    )
+    profile = parse_profile(text)
+    job = {"title": "Backend Developer", "location": "Hamburg", "remote": False,
+           "description": "SQL, Datenbanken und Schnittstellen gestalten"}
+    result = score_job(job, profile)
+    assert "PostgreSQL" in " ".join(result["reasons"])
+    assert "REST-APIs" in " ".join(result["reasons"])
+    assert "sql" not in result["gaps"]
+    assert "datenbanken" not in result["gaps"]
+    assert "schnittstellen" not in result["gaps"]
