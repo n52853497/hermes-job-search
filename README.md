@@ -55,8 +55,7 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   (`drafts.auto_send_after_approve` in `config.json`) sends right after approval.
   Nothing is ever sent without the approve step, and sent drafts are frozen.
   Language is selectable (`de`/`en`): default from `config.json` (`documents.language`),
-  overridable per call (`language=` on the tool, `--lang` on the CLI). Nothing is sent —
-  sending stays manual.
+  overridable per call (`language=` on the tool, `--lang` on the CLI).
 - **Interfaces** — 8 Hermes tools (`job_search_status`, `job_search_scan`,
   `job_search_jobs`, `job_search_get_job`, `job_search_score`, `job_search_track`,
   `job_search_profile`, `job_search_document`), CLI (`hermes-job-search …`) and a
