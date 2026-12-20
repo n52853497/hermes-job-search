@@ -53,4 +53,4 @@ Design-Regeln, falls v2 das baut:
 - Anhänge sind die generierten PDFs aus `documents/<firma>-<titel>-<id>/<lang>/`.
 - Nach dem Versand wird der Tracker-Status auf `applied` gesetzt (mit Notiz „gesendet per SMTP an …“), Follow-up wie üblich.
 - Fehlt die Bestätigung oder die SMTP-Konfiguration, bleibt nur der Entwurf; keine stillen Sends, kein Retry ohne Ansage.
-Entscheidung für v2: a) SMTP-Versand mit Bestätigungs-Gate ★ b) nur Entwurf + manueller Versand durch Lars c) beides getrennt konfigurierbar. Umsetzung erst nach Spec-Abnahme und nur mit expliziter Lars-Freigabe der SMTP-Zugangsdaten.
+Entscheidung für v2: **a) SMTP-Versand mit Bestätigungs-Gate — entschieden (Lars, 2026-12-20)**. Umsetzung erst nach Spec-Abnahme und nur mit expliziter Lars-Freigabe der SMTP-Zugangsdaten (nie im Chat, nie im Repo; Zugangsdaten in lokaler Datei außerhalb des Repos, z. B. `~/.hermes/job-search/smtp.json`, Rechte 600).
