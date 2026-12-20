@@ -10,11 +10,12 @@ from pathlib import Path
 from .config import data_home, db_path, ensure_home, load_config, profile_path
 from .cv_import import store_and_draft, write_profile
 from .documents import generate_documents
-from .profile import TEMPLATE, load_profile
+from .profile import TEMPLATE, load_profile, parse_profile
 from .scan import backfill_details, run_scan, score_unscored
 from .scoring import score_job
 from .sources import SOURCES
 from .store import STATUSES, Store
+from .suggestions import add_skills, missing_suggestions
 
 OUT = lambda payload: print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))  # noqa: E731
 
@@ -54,9 +55,30 @@ def cmd_profile(args: argparse.Namespace) -> int:
             OUT({"ok": False, "error": str(exc)})
             return 1
         written = write_profile(home, draft["draft"])
+        parsed_draft = parse_profile(draft["draft"])
         OUT({"ok": True, "saved": written["path"], "backup": written["backup"],
              "cv": draft["saved"], "chars": draft["chars"], "hints": draft["hints"],
-             "parsed": draft["parsed"]})
+             "parsed": draft["parsed"], "suggestions": missing_suggestions(parsed_draft)})
+        return 0
+    if getattr(args, "interview", False):
+        profile = load_profile(home)
+        if profile is None:
+            OUT({"ok": False, "error": f"kein Profil unter {path}"})
+            return 1
+        pending = missing_suggestions(profile)
+        accepted: list[str] = []
+        for item in pending:
+            try:
+                answer = input(f"{item['label']} ({item['why']})? [j/N] ").strip().lower()
+            except EOFError:
+                break
+            if answer in {"j", "ja", "y", "yes"}:
+                accepted.append(item["key"])
+        new_md, added = add_skills(path.read_text(encoding="utf-8"), accepted)
+        backup = ""
+        if added:
+            backup = write_profile(home, new_md)["backup"]
+        OUT({"ok": True, "asked": [i["label"] for i in pending], "added": added, "backup": backup})
         return 0
     if args.init:
         ensure_home(home)
@@ -75,6 +97,7 @@ def cmd_profile(args: argparse.Namespace) -> int:
         "locations": profile.locations, "remote_ok": profile.remote_ok,
         "radius_km": profile.radius_km, "radius_origin": profile.radius_origin,
         "radius_center": profile.radius_center(), "excluded": profile.excluded,
+        "suggestions": missing_suggestions(profile),
         "experience": [f"{e.title} | {e.company} | {e.period}" for e in profile.experience],
         "education": profile.education, "languages": profile.languages,
     })
@@ -191,6 +214,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("profile", help="show parsed profile, create the template or import a CV")
     p.add_argument("--init", action="store_true", help="write profile.md template if missing")
     p.add_argument("--from-cv", metavar="PATH", help="draft profile.md from a CV (PDF/DOCX/TXT/MD), backup kept")
+    p.add_argument("--interview", action="store_true",
+                   help="ask for routine skills a CV usually omits (agile, git, CI/CD, tests)")
     p.set_defaults(func=cmd_profile)
 
     p = sub.add_parser("scan", help="scan configured sources")

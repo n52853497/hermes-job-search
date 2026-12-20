@@ -30,6 +30,7 @@ from hermes_job_search.profile import Profile, load_profile, parse_profile  # no
 from hermes_job_search.scan import run_scan  # noqa: E402
 from hermes_job_search.sources import AGGREGATOR_SOURCES, BOARD_SOURCES  # noqa: E402
 from hermes_job_search.store import STATUSES, Store  # noqa: E402
+from hermes_job_search.suggestions import add_skills, missing_suggestions  # noqa: E402
 
 router = APIRouter()
 
@@ -166,7 +167,29 @@ def get_profile() -> dict[str, Any]:
     path = profile_path(home)
     markdown = path.read_text(encoding="utf-8") if path.exists() else ""
     parsed = _profile_view(parse_profile(markdown)) if markdown else None
-    return {"exists": path.exists(), "path": str(path), "markdown": markdown, "parsed": parsed}
+    suggestions = missing_suggestions(parse_profile(markdown)) if markdown else []
+    return {"exists": path.exists(), "path": str(path), "markdown": markdown, "parsed": parsed,
+            "suggestions": suggestions}
+
+
+class SuggestionsRequest(BaseModel):
+    keys: list[str]
+
+
+@router.post("/profile/suggestions")
+def add_profile_suggestions(req: SuggestionsRequest) -> dict[str, Any]:
+    home = data_home()
+    path = profile_path(home)
+    if not path.exists():
+        raise HTTPException(400, "no profile.md")
+    markdown = path.read_text(encoding="utf-8")
+    new_md, added = add_skills(markdown, req.keys)
+    backup = ""
+    if added:
+        backup = write_profile(home, new_md)["backup"]
+    return {"added": added, "backup": backup, "markdown": new_md,
+            "suggestions": missing_suggestions(parse_profile(new_md)),
+            "parsed": _profile_view(parse_profile(new_md))}
 
 
 class ProfileRequest(BaseModel):

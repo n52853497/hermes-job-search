@@ -192,6 +192,7 @@
     const [profileMd, setProfileMd] = useState(null);
     const [profileDirty, setProfileDirty] = useState(false);
     const [profileHints, setProfileHints] = useState([]);
+    const [profileSuggestions, setProfileSuggestions] = useState([]);
     const [cvBusy, setCvBusy] = useState(false);
 
     const refresh = useCallback(async function () {
@@ -286,6 +287,7 @@
         setProfileMd(function (prev) {
           return prev === null ? (res.markdown || "") : prev;
         });
+        setProfileSuggestions(res.suggestions || []);
         setError("");
       } catch (e) { setError(String(e.message || e)); }
     }, []);
@@ -333,6 +335,7 @@
         setProfileMd(data.draft || "");
         setProfileDirty(true);
         setProfileHints(data.hints || []);
+        setProfileSuggestions([]);
         setFlash("Entwurf aus „" + file.name + "“ geladen – prüfen und speichern");
       } catch (e) {
         setError(String(e.message || e));
@@ -345,6 +348,26 @@
     useEffect(function () {
       if (tab === "profile") loadProfile();
     }, [tab, loadProfile]);
+
+    const addSuggestion = useCallback(async function (keys) {
+      if (profileDirty) {
+        setError("Erst Profil speichern oder verwerfen, dann den Vorschlag ergänzen.");
+        return;
+      }
+      setBusy(true);
+      try {
+        const res = await apiPost("/profile/suggestions", { keys: keys });
+        setFlash("Ergänzt: " + (res.added || []).join(", "));
+        setProfileMd(res.markdown || "");
+        setProfileSuggestions(res.suggestions || []);
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        setBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
+    }, [profileDirty, refresh]);
 
     function renderProfile() {
       const textarea = h("textarea", {
@@ -416,6 +439,17 @@
             className: "js-btn", key: "discard", disabled: busy || cvBusy, onClick: discardProfile,
           }, "Verwerfen") : null,
         ]),
+        (profileSuggestions.length && !profileDirty) ? h("div", { className: "js-suggest", key: "suggest" }, [
+          h("span", { className: "js-muted", key: "t" }, "Häufig fehlend (typisch für den Beruf, selten im Lebenslauf) – klicken zum Ergänzen:"),
+          h("div", { className: "js-profile-actions", key: "chips" },
+            profileSuggestions.map(function (s) {
+              return h("button", {
+                key: s.key, className: "js-btn js-btn-primary",
+                disabled: busy || cvBusy, title: s.why,
+                onClick: function () { addSuggestion([s.key]); },
+              }, "+ " + s.label);
+            })),
+        ]) : null,
         profileHints.length ? h("ul", { className: "js-callout", key: "hints" },
           profileHints.map(function (text, i) { return h("li", { key: i }, text); })) : null,
         textarea,

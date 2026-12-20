@@ -72,6 +72,15 @@ from the CV text by heuristics (contact, roles from job titles, skills, experien
 entries, education, languages) and prints what it could not fill — review before
 saving.
 
+**Onboarding questions (`suggestions.py`).** A CV lists tools, not what a job
+family expects every day. After a CV import (CLI response `suggestions`, dashboard
+chips under the editor) the profile asks once about missing routine skills — agile
+ways of working, Git, CI/CD, automated tests, microservices, requirements work,
+ETL pipelines, chosen by role family. Nothing is added without your click; the
+chosen label lands as a bullet under `## Skills` with a backup. `profile --interview`
+asks the same questions on the terminal. Routine skills added this way also count
+for gap detection, so postings stop showing them as gaps.
+
 ## Install (Hermes plugin)
 
 ```sh
@@ -148,6 +157,7 @@ StepStone and Indeed have no public API and are intentionally not included.
 ```sh
 hermes-job-search profile                 # parsed profile facts
 hermes-job-search profile --from-cv ~/Documents/cv.pdf   # draft profile.md from a CV (PDF/DOCX/TXT/MD)
+hermes-job-search profile --interview  # ask for routine skills a CV omits (agile, git, CI/CD)
 hermes-job-search scan [--source ashby]   # scan + score new postings
 hermes-job-search list --min-score 4      # ranked postings
 hermes-job-search show <job_id>
