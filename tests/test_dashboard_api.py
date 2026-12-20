@@ -137,3 +137,23 @@ def test_profile_get_put_and_cv_import(profile_home):
     assert bad.status_code == 400
     no_name = client.post(f"{base}/profile/cv", content=b"x")
     assert no_name.status_code == 400
+
+
+def test_source_toggle_writes_config_with_backup(profile_home):
+    module = load_plugin_api()
+    client = make_client(module)
+    base = "/api/plugins/hermes-job-search"
+    res = client.post(base + "/sources/remoteok/enabled", json={"enabled": False})
+    assert res.status_code == 200 and res.json()["enabled"] is False
+    res = client.post(base + "/sources/arbeitsagentur/enabled", json={"enabled": False})
+    assert res.status_code == 200
+    overview = client.get(base + "/overview").json()
+    assert overview["sources"]["remoteok"]["enabled"] is False
+    assert overview["sources"]["arbeitsagentur"]["enabled"] is False
+    import json
+    raw = json.loads((profile_home / "config.json").read_text(encoding="utf-8"))
+    assert raw["sources"]["remoteok"]["enabled"] is False
+    assert list((profile_home / "backups").glob("config-*.json"))
+    assert (profile_home / "config.json").stat().st_mode & 0o777 == 0o600
+    bad = client.post(base + "/sources/greenhouse/enabled", json={"enabled": False})
+    assert bad.status_code == 400

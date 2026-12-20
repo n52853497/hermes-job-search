@@ -269,6 +269,17 @@
       } finally { setBusy(false); }
     }, [refresh]);
 
+    const toggleSource = useCallback(async function (name, enabled) {
+      setBusy(true);
+      try {
+        await apiPost("/sources/" + encodeURIComponent(name) + "/enabled", { enabled: enabled });
+        setFlash((SRC_LABEL[name] || name) + (enabled ? " eingeschaltet" : " ausgeschaltet"));
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally { setBusy(false); }
+    }, [refresh]);
+
     const loadProfile = useCallback(async function () {
       try {
         const res = await apiGet("/profile");
@@ -483,19 +494,27 @@
         .map(function (k) {
           const v = src[k];
           if (Array.isArray(v)) {
-            return [k, SRC_LABEL[k], v.length ? v.join(", ") : "–", v.length > 0];
+            return [k, SRC_LABEL[k], v.length ? v.join(", ") : "–", v.length > 0, false, null];
           }
-          return [k, SRC_LABEL[k], v.enabled ? "aktiv" : "aus", !!v.enabled];
+          return [k, SRC_LABEL[k], v.enabled ? "aktiv" : "aus", !!v.enabled, true, !!v.enabled];
         });
       return h("div", { className: "js-scan" }, [
+        h("p", { className: "js-muted", key: "hint" },
+          "Aggregatoren und Bundesagentur schaltest du hier ein/aus; Firmen-Boards über ihre Slug-Liste in config.json (leer = aus)."),
         h("table", { className: "js-table", key: "t" }, h("tbody", {}, items.map(function (row) {
           return h("tr", { key: row[0] }, [
             h("td", { key: "n" }, row[1]),
             h("td", { key: "v" }, row[2]),
-            h("td", { key: "a" }, h("button", {
-              className: "js-btn", disabled: busy || !row[3],
-              onClick: function () { scan(row[0]); },
-            }, "scannen")),
+            h("td", { key: "a" }, [
+              row[4] ? h("button", {
+                key: "t", className: "js-btn", disabled: busy,
+                onClick: function () { toggleSource(row[0], !row[5]); },
+              }, row[5] ? "ausschalten" : "einschalten") : null,
+              h("button", {
+                key: "s", className: "js-btn", disabled: busy || !row[3],
+                onClick: function () { scan(row[0]); },
+              }, "scannen"),
+            ]),
           ]);
         }))),
         overview.stats.last_scan ? h("p", { className: "js-muted", key: "last" },

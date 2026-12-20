@@ -18,7 +18,13 @@ if str(_REPO_ROOT) not in sys.path:
 from fastapi import APIRouter, HTTPException, Request  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from hermes_job_search.config import data_home, db_path, load_config, profile_path  # noqa: E402
+from hermes_job_search.config import (  # noqa: E402
+    data_home,
+    db_path,
+    load_config,
+    profile_path,
+    set_source_enabled,
+)
 from hermes_job_search.cv_import import store_and_draft, write_profile  # noqa: E402
 from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
@@ -88,6 +94,22 @@ def scan(source: str | None = None) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return report
+
+
+class SourceToggle(BaseModel):
+    enabled: bool
+
+
+@router.post("/sources/{name}/enabled")
+def source_enabled(name: str, req: SourceToggle) -> dict[str, Any]:
+    if name not in set(AGGREGATOR_SOURCES) | {"arbeitsagentur"}:
+        raise HTTPException(400, "nur Aggregatoren und arbeitsagentur lassen sich umschalten; "
+                                 "Firmen-Boards über ihre Slug-Liste in config.json")
+    try:
+        set_source_enabled(data_home(), name, req.enabled)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "source": name, "enabled": req.enabled}
 
 
 class TrackRequest(BaseModel):

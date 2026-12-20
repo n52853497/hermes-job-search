@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -118,6 +119,51 @@ def load_config(home: Path) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("config.json must hold a JSON object")
     return _merge(DEFAULT_CONFIG, raw)
+
+
+def read_raw_config(home: Path) -> dict[str, Any]:
+    """The user's own ``config.json`` as written (defaults not merged in)."""
+    path = config_path(home)
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"config.json is not valid JSON: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError("config.json must hold a JSON object")
+    return raw
+
+
+def write_raw_config(home: Path, raw: dict[str, Any]) -> Path:
+    """Write ``config.json`` (0600) and keep a timestamped backup of the old file."""
+    path = config_path(home)
+    backups = home / "backups"
+    backups.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        bak = backups / f"config-{stamp}.json"
+        bak.write_bytes(path.read_bytes())
+        bak.chmod(0o600)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def set_source_enabled(home: Path, name: str, enabled: bool) -> dict[str, Any]:
+    """Turn one aggregator (or arbeitsagentur) on/off in the user's config.json."""
+    raw = read_raw_config(home)
+    sources = raw.setdefault("sources", {})
+    current = sources.get(name)
+    if isinstance(current, dict):
+        current = dict(current)
+        current["enabled"] = bool(enabled)
+    else:
+        current = {"enabled": bool(enabled)}
+    sources[name] = current
+    write_raw_config(home, raw)
+    return raw
 
 
 def ensure_home(home: Path) -> None:
