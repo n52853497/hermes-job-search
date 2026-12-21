@@ -46,6 +46,15 @@ from hermes_job_search.mail import (  # noqa: E402
     smtp_settings,
     test_smtp_connection,
 )
+from hermes_job_search.microsoft_oauth import (  # noqa: E402
+    OAuthError,
+    disconnect_microsoft,
+    ensure_access_token,
+    oauth_status,
+    poll_device_login,
+    save_oauth_config,
+    start_device_login,
+)
 from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
 from hermes_job_search.sources import AGGREGATOR_SOURCES, BOARD_SOURCES  # noqa: E402
@@ -142,9 +151,69 @@ def smtp_save(req: SmtpSettingsIn) -> dict[str, Any]:
 
 @router.post("/smtp/test")
 def smtp_test() -> dict[str, Any]:
+    home = data_home()
+    status = oauth_status(home)
     try:
-        return test_smtp_connection(data_home())
-    except MailError as exc:
+        if status.get("connected"):
+            token = ensure_access_token(home)
+            return test_smtp_connection(home, access_token=token,
+                                        username=str(status.get("account") or "") or None)
+        return test_smtp_connection(home)
+    except (MailError, OAuthError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class MicrosoftOAuthConfigIn(BaseModel):
+    client_id: str
+    tenant: str = "consumers"
+
+
+class MicrosoftOAuthDeviceIn(BaseModel):
+    client_id: str | None = None
+    tenant: str | None = None
+
+
+@router.get("/oauth/microsoft/status")
+def microsoft_oauth_status() -> dict[str, Any]:
+    return oauth_status(data_home())
+
+
+@router.post("/oauth/microsoft/config")
+def microsoft_oauth_config(req: MicrosoftOAuthConfigIn) -> dict[str, Any]:
+    try:
+        return save_oauth_config(data_home(), client_id=req.client_id, tenant=req.tenant)
+    except OAuthError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/oauth/microsoft/device")
+def microsoft_oauth_device(req: MicrosoftOAuthDeviceIn | None = None) -> dict[str, Any]:
+    req = req or MicrosoftOAuthDeviceIn()
+    home = data_home()
+    status = oauth_status(home)
+    client_id = (req.client_id or "").strip() or str(status.get("client_id") or "")
+    if not client_id:
+        raise HTTPException(400, "Client-ID fehlt – zuerst die Entra-App-Client-ID eintragen.")
+    tenant = (req.tenant or "").strip() or str(status.get("tenant") or "consumers")
+    try:
+        return start_device_login(home, client_id=client_id, tenant=tenant)
+    except OAuthError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/oauth/microsoft/poll")
+def microsoft_oauth_poll() -> dict[str, Any]:
+    try:
+        return poll_device_login(data_home())
+    except OAuthError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/oauth/microsoft/disconnect")
+def microsoft_oauth_disconnect() -> dict[str, Any]:
+    try:
+        return disconnect_microsoft(data_home())
+    except OAuthError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
@@ -350,6 +419,7 @@ def drafts() -> dict[str, Any]:
         "drafts": items,
         "candidates": candidates,
         "smtp": smtp_settings(home),
+        "oauth": oauth_status(home),
         "auto_send_after_approve": bool((cfg.get("drafts") or {}).get("auto_send_after_approve")),
         "language": (cfg.get("documents") or {}).get("language") or "de",
     }

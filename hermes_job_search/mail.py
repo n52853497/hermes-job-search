@@ -128,9 +128,20 @@ def _pdf_attachments(docs: dict[str, Any] | None) -> list[tuple[str, Path]]:
     return out
 
 
+def _xoauth2_string(username: str, access_token: str) -> str:
+    """SASL XOAUTH2 initial response for SMTP AUTH (never log this value)."""
+    return f"user={username}\x01auth=Bearer {access_token}\x01\x01"
+
+
 def send_draft_email(cfg: dict[str, Any], to_addr: str, subject: str, body: str,
-                     docs: dict[str, Any] | None = None) -> None:
-    """Send one application e-mail with the PDFs attached via ``cfg`` (smtp.json)."""
+                     docs: dict[str, Any] | None = None, *,
+                     access_token: str | None = None, username: str | None = None) -> None:
+    """Send one application e-mail with the PDFs attached via ``cfg`` (smtp.json).
+
+    With ``access_token`` the SMTP login uses SASL XOAUTH2 (Microsoft Entra)
+    instead of a stored password; ``username`` then defaults to the configured
+    SMTP username.
+    """
     to_addr = (to_addr or "").strip()
     if not _EMAIL_RE.fullmatch(to_addr):
         raise MailError(f"ungültige Empfängeradresse: {to_addr!r}")
@@ -154,7 +165,11 @@ def send_draft_email(cfg: dict[str, Any], to_addr: str, subject: str, body: str,
             if bool(cfg.get("starttls", True)):
                 server.starttls()
         with server:
-            if cfg.get("username"):
+            if access_token:
+                xoauth_user = str(username or cfg.get("username") or cfg.get("from") or "")
+                auth_value = _xoauth2_string(xoauth_user, str(access_token))
+                server.auth("XOAUTH2", lambda challenge=None: auth_value if challenge is None else "")
+            elif cfg.get("username"):
                 server.login(str(cfg["username"]), str(cfg.get("password") or ""))
             server.send_message(message)
     except smtplib.SMTPAuthenticationError as exc:
@@ -173,12 +188,19 @@ def _smtp_auth_error_message(exc: smtplib.SMTPAuthenticationError) -> str:
     text = str(raw or "")
     low = text.lower()
     if "basic authentication is disabled" in low or "5.7.139" in low:
+        if "smtpclientauthentication is disabled" in low:
+            return (
+                "SMTP-Anmeldung abgelehnt: Für dieses Postfach ist SMTP AUTH "
+                "serverseitig deaktiviert (535 5.7.139, SmtpClientAuthentication is disabled "
+                "for the Mailbox). Bei Outlook.com/Hotmail gibt es dafür keinen Nutzerschalter; "
+                "bitte einen anderen SMTP-Anbieter (mit App-Passwort) verwenden."
+            )
         return (
-            "SMTP-Anmeldung abgelehnt: Der Server erlaubt kein Passwort-Login "
-            "(Basic Authentication deaktiviert, 535 5.7.139). Outlook.com/Hotmail "
-            "verlangt OAuth2; ein App-Passwort hilft dort nicht. Bitte einen anderen "
-            "SMTP-Anbieter mit App-Passwort oder einen Microsoft-365-Account mit "
-            "erlaubtem SMTP AUTH verwenden."
+            "SMTP-Anmeldung mit Passwort abgelehnt: Der Server erlaubt kein Passwort-Login "
+            "(Basic Authentication deaktiviert, 535 5.7.139). Outlook.com/Hotmail verlangt "
+            "OAuth2 (XOAUTH2); ein App-Passwort hilft dort nicht. Bitte das Microsoft-OAuth-"
+            "Konto im Entwürfe-Tab verbinden – falls es verbunden ist, lehnt das Postfach "
+            "SMTP AUTH ab; dann einen anderen SMTP-Anbieter mit App-Passwort verwenden."
         )
     detail = " ".join(text.split())[:180]
     if detail:
@@ -286,7 +308,9 @@ def save_smtp_config(home: Path | str | None, *, host: str, port: int = 587,
     return smtp_settings(home)
 
 
-def test_smtp_connection(home: Path | str | None = None) -> dict[str, Any]:
+def test_smtp_connection(home: Path | str | None = None, *,
+                         access_token: str | None = None,
+                         username: str | None = None) -> dict[str, Any]:
     """Connect and log in without sending a message; safe messages only."""
     cfg = smtp_config(home)
     if cfg is None:
@@ -301,7 +325,11 @@ def test_smtp_connection(home: Path | str | None = None) -> dict[str, Any]:
             if bool(cfg.get("starttls", True)):
                 server.starttls()
         with server:
-            if cfg.get("username"):
+            if access_token:
+                xoauth_user = str(username or cfg.get("username") or cfg.get("from") or "")
+                auth_value = _xoauth2_string(xoauth_user, str(access_token))
+                server.auth("XOAUTH2", lambda challenge=None: auth_value if challenge is None else "")
+            elif cfg.get("username"):
                 server.login(str(cfg["username"]), str(cfg.get("password") or ""))
             server.noop()
     except smtplib.SMTPAuthenticationError as exc:
@@ -310,4 +338,6 @@ def test_smtp_connection(home: Path | str | None = None) -> dict[str, Any]:
         raise MailError(f"SMTP-Test fehlgeschlagen: {type(exc).__name__}: {exc}") from exc
     except OSError as exc:
         raise MailError(f"SMTP-Verbindung fehlgeschlagen: {type(exc).__name__}: {exc}") from exc
-    return {"ok": True, "detail": "SMTP-Verbindung und Anmeldung erfolgreich."}
+    detail = ("SMTP-Verbindung und Microsoft-OAuth-Anmeldung erfolgreich." if access_token
+              else "SMTP-Verbindung und Anmeldung erfolgreich.")
+    return {"ok": True, "detail": detail}

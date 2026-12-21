@@ -250,6 +250,11 @@
     const [smtpForm, setSmtpForm] = useState({});
     const [smtpBusy, setSmtpBusy] = useState(false);
     const [smtpMsg, setSmtpMsg] = useState("");
+    const [oauthInfo, setOauthInfo] = useState(null);
+    const [oauthForm, setOauthForm] = useState({});
+    const [oauthPending, setOauthPending] = useState(null);
+    const [oauthBusy, setOauthBusy] = useState(false);
+    const [oauthMsg, setOauthMsg] = useState("");
 
     const refresh = useCallback(async function () {
       try {
@@ -484,9 +489,22 @@
       } catch (e) { setError(String(e.message || e)); }
     }, []);
 
+    const loadOauth = useCallback(async function () {
+      try {
+        const s = await apiGet("/oauth/microsoft/status");
+        setOauthInfo(s);
+        setOauthForm(function (prev) {
+          return {
+            client_id: (prev && prev.client_id) || s.client_id || "",
+            tenant: (prev && prev.tenant) || s.tenant || "consumers",
+          };
+        });
+      } catch (e) { setError(String(e.message || e)); }
+    }, []);
+
     useEffect(function () {
-      if (tab === "drafts") { loadDrafts(); loadSmtp(); }
-    }, [tab, loadDrafts, loadSmtp]);
+      if (tab === "drafts") { loadDrafts(); loadSmtp(); loadOauth(); }
+    }, [tab, loadDrafts, loadSmtp, loadOauth]);
 
     const editSmtp = useCallback(function (field, value) {
       setSmtpForm(function (prev) { return Object.assign({}, prev, { [field]: value }); });
@@ -522,6 +540,83 @@
       } catch (e) { setSmtpMsg("Fehler: " + String(e.message || e)); }
       finally { setSmtpBusy(false); }
     }, []);
+
+    const editOauth = useCallback(function (field, value) {
+      setOauthForm(function (prev) { return Object.assign({}, prev, { [field]: value }); });
+    }, []);
+
+    const saveOauth = useCallback(async function () {
+      setOauthBusy(true);
+      setOauthMsg("");
+      try {
+        const res = await apiPost("/oauth/microsoft/config", {
+          client_id: String(oauthForm.client_id || "").trim(),
+          tenant: String(oauthForm.tenant || "consumers").trim() || "consumers",
+        });
+        setOauthInfo(res);
+        setOauthMsg(res.configured ? "Client-ID gespeichert." : (res.detail || "Gespeichert."));
+      } catch (e) { setOauthMsg("Fehler: " + String(e.message || e)); }
+      finally { setOauthBusy(false); }
+    }, [oauthForm]);
+
+    const startOauth = useCallback(async function () {
+      setOauthBusy(true);
+      setOauthMsg("");
+      try {
+        const res = await apiPost("/oauth/microsoft/device", {
+          client_id: String(oauthForm.client_id || "").trim(),
+          tenant: String(oauthForm.tenant || "consumers").trim() || "consumers",
+        });
+        setOauthPending(res);
+        await loadOauth();
+        setOauthMsg("Code im Browser bestätigen: " + res.user_code + " auf " + res.verification_uri);
+      } catch (e) { setOauthMsg("Fehler: " + String(e.message || e)); }
+      finally { setOauthBusy(false); }
+    }, [oauthForm, loadOauth]);
+
+    const pollOauth = useCallback(async function () {
+      try {
+        const res = await apiPost("/oauth/microsoft/poll", {});
+        if (res.connected) {
+          setOauthPending(null);
+          setOauthInfo(res);
+          setOauthMsg("Mit Microsoft verbunden" + (res.account ? " als " + res.account : "") + ".");
+          await loadDrafts();
+        } else if (res.pending) {
+          setOauthPending(function (prev) {
+            if (!prev) return prev;
+            const nextInterval = Number(res.interval || prev.interval);
+            if (nextInterval === Number(prev.interval)) return prev;
+            return Object.assign({}, prev, { interval: nextInterval });
+          });
+        }
+      } catch (e) { setOauthPending(null); setOauthMsg("Fehler: " + String(e.message || e)); }
+    }, [loadDrafts]);
+
+    useEffect(function () {
+      if (tab !== "drafts" || !oauthPending) return undefined;
+      const ms = Math.max(5, Number(oauthPending.interval || 5)) * 1000;
+      const timer = window.setInterval(function () { pollOauth(); }, ms);
+      return function () { window.clearInterval(timer); };
+    }, [tab, oauthPending, pollOauth]);
+
+    const cancelOauth = useCallback(function () {
+      setOauthPending(null);
+      setOauthMsg("Anmeldung abgebrochen – bei Bedarf neu starten.");
+    }, []);
+
+    const disconnectOauth = useCallback(async function () {
+      setOauthBusy(true);
+      setOauthMsg("");
+      try {
+        const res = await apiPost("/oauth/microsoft/disconnect", {});
+        setOauthInfo(res);
+        setOauthPending(null);
+        setOauthMsg("Microsoft-Anmeldung getrennt.");
+        await loadDrafts();
+      } catch (e) { setOauthMsg("Fehler: " + String(e.message || e)); }
+      finally { setOauthBusy(false); }
+    }, [loadDrafts]);
 
     const loadCreds = useCallback(async function () {
       try {
@@ -849,8 +944,10 @@
       const list = info.drafts || [];
       const candidates = info.candidates || [];
       const smtpOk = info.smtp && info.smtp.configured;
+      const oauthOk = !!(oauthInfo && oauthInfo.connected);
       const autoSend = !!info.auto_send_after_approve;
       const sf = smtpForm || {};
+      const of = oauthForm || {};
       function smtpField(field, label, type, placeholder) {
         return h("label", { className: "js-field", key: field }, [
           h("span", { key: "l" }, label),
@@ -863,13 +960,25 @@
           }),
         ]);
       }
+      function oauthField(field, label, type, placeholder) {
+        return h("label", { className: "js-field", key: field }, [
+          h("span", { key: "l" }, label),
+          h("input", {
+            key: "i", className: "js-input", type: type,
+            value: of[field] !== undefined ? of[field] : "",
+            placeholder: placeholder || "", disabled: oauthBusy || !!oauthPending,
+            autoComplete: "off", spellCheck: false,
+            onChange: function (ev) { editOauth(field, ev.target.value); },
+          }),
+        ]);
+      }
       return h("div", { className: "js-drafts" }, [
         h("p", { className: "js-muted", key: "hint" },
           "Ablauf: Entwurf aus einer Stelle anlegen (Lebenslauf, ggf. Anschreiben, E-Mail-Text), prüfen und anpassen, " +
           "freigeben, dann senden. Änderungen setzen die Freigabe zurück. Anhänge: Lebenslauf-PDF" +
           (autoSend ? " und Anschreiben-PDF, sofern vorhanden." : " (und Anschreiben-PDF, wenn die Anzeige eines verlangt).")),
         h("div", { className: "js-draft-settings", key: "settings" }, [
-          h("label", { className: "js-check", key: "auto", title: "Nur wirksam, wenn SMTP eingerichtet ist." }, [
+          h("label", { className: "js-check", key: "auto", title: "Nur wirksam, wenn der Versand eingerichtet ist (SMTP; bei Outlook zusätzlich Microsoft-OAuth)." }, [
             h("input", {
               type: "checkbox", key: "i", checked: autoSend, disabled: draftBusy,
               onChange: function (e) { toggleAutoSend(e.target.checked); },
@@ -877,16 +986,71 @@
             h("span", { key: "s" }, "Nach Freigabe automatisch senden"),
           ]),
           h("span", { className: "js-muted", key: "smtp" },
-            smtpOk ? "SMTP eingerichtet." : (info.smtp && info.smtp.detail) || "SMTP nicht eingerichtet."),
+            oauthOk
+              ? "Microsoft-OAuth verbunden" + (oauthInfo.account ? " als " + oauthInfo.account : "") + " – Versand per XOAUTH2."
+              : smtpOk ? "SMTP eingerichtet (Passwort)."
+                : (info.smtp && info.smtp.detail) || "SMTP nicht eingerichtet."),
         ]),
+        oauthInfo ? h("details", {
+          className: "js-oauth", key: "oauth-form",
+          open: !oauthOk && /outlook|hotmail|live\.com/i.test(String((smtpInfo && smtpInfo.host) || "")),
+        }, [
+          h("summary", { key: "sum" },
+            "Microsoft-OAuth (Entra-App)" + (oauthOk ? " · verbunden ✓" :
+              oauthInfo.configured ? " · nicht angemeldet" : " · nicht eingerichtet")),
+          h("p", { className: "js-muted", key: "hint" },
+            "Für Outlook.com/Hotmail (privater Account): Entra-App in einem eigenen Mandanten registrieren " +
+            "(ein privater Microsoft-Account allein hat meist keinen Mandanten für App-Registrierungen; ein " +
+            "kostenloses Azure-Konto legt einen an). Supported account types: persönliche Microsoft-Konten " +
+            "(oder Mandant + persönliche Konten), Authentication → „Allow public client flows“ = Ja, " +
+            "API permissions → Office 365 Exchange Online → Delegated → SMTP.Send. Client-ID eintragen und " +
+            "„Mit Microsoft anmelden“; Code im Browser bestätigen. " +
+            "Tokens liegen nur lokal in ~/.hermes/job-search/oauth.json (Rechte 600)."),
+          h("div", { className: "js-smtp-grid", key: "grid" }, [
+            oauthField("client_id", "Entra-App Client-ID", "text", "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"),
+            oauthField("tenant", "Tenant", "text", "consumers (privat) / common / Tenant-ID"),
+          ]),
+          oauthOk ? h("p", { className: "js-muted", key: "who" },
+            "Angemeldet als " + (oauthInfo.account || "Microsoft-Konto") +
+            ". Die SMTP-Anmeldung nutzt XOAUTH2; das gespeicherte SMTP-Passwort wird ignoriert.") : null,
+          oauthPending ? h("div", { className: "js-oauth-pending", key: "pending" }, [
+            h("p", { key: "p" }, ["Öffne ", h("a", {
+              key: "l", className: "js-link", href: oauthPending.verification_uri,
+              target: "_blank", rel: "noopener noreferrer",
+            }, oauthPending.verification_uri), " und gib diesen Code ein:"]),
+            h("div", { key: "c", className: "js-oauth-code" }, oauthPending.user_code || ""),
+            h("p", { key: "w", className: "js-muted" }, "Warte auf Bestätigung im Browser …"),
+          ]) : null,
+          h("div", { className: "js-profile-actions", key: "actions" }, [
+            h("button", {
+              className: "js-btn", key: "save", disabled: oauthBusy || !!oauthPending,
+              onClick: function () { saveOauth(); },
+            }, "Client-ID speichern"),
+            h("button", {
+              className: "js-btn js-btn-primary", key: "login",
+              disabled: oauthBusy || !!oauthPending || !String(of.client_id || "").trim(),
+              title: "Startet den Microsoft-Gerätecode-Flow; der Code wird im Browser bestätigt.",
+              onClick: function () { startOauth(); },
+            }, oauthOk ? "Erneut anmelden" : "Mit Microsoft anmelden"),
+            oauthPending ? h("button", {
+              className: "js-btn", key: "cancel", disabled: oauthBusy,
+              onClick: cancelOauth,
+            }, "Abbrechen") : null,
+            oauthOk ? h("button", {
+              className: "js-btn", key: "out", disabled: oauthBusy,
+              onClick: function () { disconnectOauth(); },
+            }, "Abmelden") : null,
+          ]),
+          oauthMsg ? h("p", { className: "js-muted", key: "msg" }, oauthMsg) : null,
+        ]) : null,
         smtpInfo ? h("details", { className: "js-smtp", key: "smtp-form", open: !smtpOk }, [
           h("summary", { key: "sum" },
             "E-Mail-Konto für den Versand" + (smtpOk ? " · eingerichtet ✓" : " · nicht eingerichtet")),
           h("p", { className: "js-muted", key: "hint" },
             "Zugangsdaten liegen nur lokal in ~/.hermes/job-search/smtp.json (Rechte 600); " +
-            "das Passwort wird nie zurückgezeigt. Gmail/Outlook: App-Passwort verwenden, nicht das Kontopasswort. " +
-            "Hinweis: Outlook.com/Hotmail lehnt Passwort-Login inzwischen ab (535 5.7.139, Basic Auth deaktiviert) – " +
-            "dort funktioniert nur OAuth2 oder ein anderer SMTP-Anbieter."),
+            "das Passwort wird nie zurückgezeigt. Gmail: App-Passwort verwenden, nicht das Kontopasswort. " +
+            "Outlook.com/Hotmail lehnt Passwort-Login ab (535 5.7.139, Basic Auth deaktiviert): dort oben " +
+            "Microsoft-OAuth verbinden – teste danach hier „Verbindung testen“ (nutzt dann XOAUTH2)."),
           h("div", { className: "js-smtp-grid", key: "grid" }, [
             smtpField("host", "SMTP-Host", "text", "z. B. smtp.gmail.com"),
             smtpField("port", "Port", "number", "587"),
@@ -918,7 +1082,7 @@
             }, "E-Mail-Konto speichern"),
             h("button", {
               className: "js-btn", key: "test", disabled: smtpBusy || !smtpOk,
-              title: smtpOk ? "Verbindet sich und meldet sich an, ohne eine E-Mail zu senden." : "Erst speichern.",
+              title: smtpOk ? "Verbindet sich und meldet sich an (mit Microsoft-OAuth per XOAUTH2), ohne eine E-Mail zu senden." : "Erst speichern.",
               onClick: function () { testSmtp(); },
             }, "Verbindung testen"),
           ]),

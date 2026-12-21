@@ -13,6 +13,7 @@ from typing import Any
 from .config import data_home, load_config
 from .documents import generate_documents
 from .mail import MailError, build_email_draft, send_draft_email, smtp_config
+from .microsoft_oauth import OAuthError, ensure_access_token, oauth_status
 from .profile import load_profile
 from .store import Store
 
@@ -93,15 +94,23 @@ def send_draft(home: Path | str | None, store: Store, draft_id: int, *,
         raise DraftError("Entwurf wurde bereits gesendet")
     if draft["status"] != "approved":
         raise DraftError("Entwurf muss vor dem Senden freigegeben werden")
+    status = oauth_status(home)
+    use_oauth = cfg is None and bool(status.get("connected"))
     smtp = cfg if cfg is not None else smtp_config(home)
     if smtp is None:
         raise MailError("SMTP nicht eingerichtet oder smtp.json nicht privat (chmod 600)")
     try:
-        send_draft_email(smtp, draft["to_addr"], draft["subject"], draft["body"],
-                         docs=_docs_for_draft(draft))
-    except MailError as exc:
+        if use_oauth:
+            token = ensure_access_token(home)
+            send_draft_email(smtp, draft["to_addr"], draft["subject"], draft["body"],
+                             docs=_docs_for_draft(draft), access_token=token,
+                             username=str(status.get("account") or "") or None)
+        else:
+            send_draft_email(smtp, draft["to_addr"], draft["subject"], draft["body"],
+                             docs=_docs_for_draft(draft))
+    except (MailError, OAuthError) as exc:
         store.set_draft_status(draft_id, "failed", str(exc))
-        raise
+        raise MailError(str(exc)) from exc
     followup_days = int((load_config(home).get("tracker") or {}).get("followup_days", 7))
     _mark_tracker_applied(store, draft["job_id"], followup_days)
     return store.set_draft_status(draft_id, "sent")

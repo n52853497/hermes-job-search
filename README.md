@@ -66,8 +66,27 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   (`host, port, username, password, from, starttls, ssl`, mode 600); it never lands in the
   repo or in error messages. Set it up in the *Entwürfe* tab under *E-Mail-Konto für den
   Versand* (write-only password fields, saved values are never shown again; *Verbindung
-  testen* logs in without sending a mail). Setting *Nach Freigabe automatisch senden*
-  (`drafts.auto_send_after_approve` in `config.json`) sends right after approval.
+  testen* logs in without sending a mail). For Outlook.com/Hotmail personal accounts the
+  password login is refused (`535 5.7.139 basic authentication is disabled`; app passwords
+  are still Basic Auth). Use the sibling *Microsoft-OAuth (Entra-App)* block in the same
+  tab: enter the public client id of an Entra app registration, start the device-code
+  flow, confirm the code in the browser. Tokens live only in
+  `~/.hermes/job-search/oauth.json` (mode 600, never returned by the API); the SMTP login
+  then uses SASL XOAUTH2 with delegated scope `https://outlook.office.com/SMTP.Send` and
+  `offline_access`. No client secret is needed (public client, *Allow public client
+  flows* = Yes). The Entra app must include personal Microsoft accounts; its API
+  permissions should include `SMTP.Send` under *Office 365 Exchange Online* when that
+  entry is offered (the scope is also requested at sign-in). A personal Microsoft account
+  usually opens the Microsoft Services tenant, which cannot register apps: register in an
+  Entra tenant you control (a free Azure account creates one) and choose an account type
+  that includes personal Microsoft accounts; the `consumers` authority still works for
+  the personal sign-in. If the mailbox itself has
+  `SmtpClientAuthentication is disabled`, no user-side switch exists; choose another
+  sender. Graph `/me/sendMail` is deliberately not used for personal accounts: since
+  mid-November 2026 it accepts `202` but messages are reported as silently dropped or
+  rejected with `550 5.7.501 AS(130)` for Outlook.com/Hotmail. Setting *Nach Freigabe
+  automatisch senden* (`drafts.auto_send_after_approve` in `config.json`) sends right
+  after approval.
   Nothing is ever sent without the approve step, and sent drafts are frozen.
   Language is selectable (`de`/`en`): default from `config.json` (`documents.language`),
   overridable per call (`language=` on the tool, `--lang` on the CLI).
@@ -85,10 +104,12 @@ Everything lives under `$JOB_SEARCH_HOME` (default `~/.hermes/job-search`):
 ```
 profile.md      your facts — the source of truth, written by you or the agent
 config.json     sources and scan settings (created on first use)
+smtp.json       optional SMTP account for sending drafts (mode 600, password write-only)
+oauth.json      optional Microsoft OAuth tokens (mode 600, tokens never in API output)
 state.db        SQLite: jobs, scores, applications, job_variants, meta (derived index)
 documents/      generated resumes and cover letters
 cv/             uploaded CVs and their extracted text (<name>.txt)
-backups/        previous profile.md versions
+backups/        previous versions of profile.md, config.json, smtp.json, oauth.json
 ```
 
 `profile.md` is plain Markdown with the headings shown by
