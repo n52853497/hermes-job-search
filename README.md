@@ -176,6 +176,21 @@ Tokens are the board slugs in the public URLs: `boards.greenhouse.io/<token>`,
 All endpoints are public and unauthenticated; nothing is scraped. Adzuna and JSearch
 are opt-in and stay silent until enabled with their keys in the local `config.json`
 (never committed); missing keys show up as a scan error for that source only.
+Keys are entered in the dashboard under *Scan → API-Schlüssel* (write-only password
+fields, saved values are never shown again) or directly in
+`~/.hermes/job-search/config.json`:
+
+```json
+{"sources": {
+  "adzuna": {"enabled": true, "app_id": "…", "app_key": "…"},
+  "jsearch": {"enabled": true, "api_key": "…", "host": "rapidapi"}
+}}
+```
+
+The API (`GET /sources/credentials`, `POST /sources/{name}/keys`) only reports which
+fields are set, never their values; writes keep `config.json` at mode 600 with a
+timestamped backup under `backups/`. `host` selects `openwebninja` (openwebninja.com)
+or `rapidapi` (JSearch on RapidAPI).
 LinkedIn, Xing, StepStone and Indeed directly have no public API and are intentionally
 not included.
 

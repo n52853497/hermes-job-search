@@ -172,3 +172,10 @@
   padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(127, 127, 127, 0.35);
   background: transparent; color: inherit; font-size: 12px;
 }
+
+#hermes-job-search .js-creds {
+  border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 10px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 10px; margin-top: 10px;
+}
+#hermes-job-search .js-cred { display: flex; flex-direction: column; gap: 6px; }
+#hermes-job-search .js-creds-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

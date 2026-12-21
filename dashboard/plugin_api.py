@@ -25,7 +25,9 @@ from hermes_job_search.config import (  # noqa: E402
     load_config,
     profile_path,
     read_raw_config,
+    set_source_credentials,
     set_source_enabled,
+    source_credentials,
     write_raw_config,
 )
 from hermes_job_search.cv_import import store_and_draft, write_profile  # noqa: E402
@@ -422,3 +424,28 @@ def draft_settings(req: DraftSettings) -> dict[str, Any]:
     section["auto_send_after_approve"] = bool(req.auto_send_after_approve)
     write_raw_config(home, raw)
     return {"ok": True, "auto_send_after_approve": req.auto_send_after_approve}
+
+
+# -- optional aggregator API keys (values stay in local config.json) --------
+
+@router.get("/sources/credentials")
+def source_credentials_status() -> dict[str, Any]:
+    return {"sources": source_credentials(data_home())}
+
+
+class SourceKeys(BaseModel):
+    app_id: str | None = None
+    app_key: str | None = None
+    api_key: str | None = None
+    host: str | None = None
+
+
+@router.post("/sources/{name}/keys")
+def source_keys(name: str, req: SourceKeys) -> dict[str, Any]:
+    values = {k: v for k, v in req.model_dump().items() if v is not None}
+    home = data_home()
+    try:
+        stored = set_source_credentials(home, name, values)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "source": name, "set": stored}

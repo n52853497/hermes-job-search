@@ -164,6 +164,71 @@ def write_raw_config(home: Path, raw: dict[str, Any]) -> Path:
     return path
 
 
+SOURCE_SECRET_FIELDS: dict[str, tuple[str, ...]] = {
+    "adzuna": ("app_id", "app_key"),
+    "jsearch": ("api_key",),
+}
+SOURCE_OPTION_FIELDS: dict[str, tuple[str, ...]] = {
+    "jsearch": ("host",),
+}
+_JSEARCH_HOSTS = ("openwebninja", "rapidapi")
+
+
+def source_credentials(home: Path) -> dict[str, Any]:
+    """Which API key fields of the optional sources are filled (never the values)."""
+    sources = load_config(home).get("sources") or {}
+    out: dict[str, Any] = {}
+    for name, fields in SOURCE_SECRET_FIELDS.items():
+        section = sources.get(name) or {}
+        entry: dict[str, Any] = {
+            "enabled": bool(section.get("enabled")),
+            **{key: bool(str(section.get(key) or "").strip()) for key in fields},
+        }
+        for option in SOURCE_OPTION_FIELDS.get(name, ()):
+            entry[option] = str(section.get(option) or ("openwebninja" if option == "host" else ""))
+        out[name] = entry
+    return out
+
+
+def set_source_credentials(home: Path, name: str, values: dict[str, Any]) -> dict[str, Any]:
+    """Store API keys/options for one optional source in local config.json (0600).
+
+    Empty strings clear a field. Returns only which fields are set, never values.
+    """
+    allowed = SOURCE_SECRET_FIELDS.get(name)
+    if not allowed:
+        raise ValueError(f"Quelle {name!r} hat keine API-Schlüssel")
+    options = SOURCE_OPTION_FIELDS.get(name, ())
+    unknown = sorted(set(values) - set(allowed) - set(options))
+    if unknown:
+        raise ValueError(f"unbekannte Felder für {name}: {', '.join(unknown)}")
+    raw = read_raw_config(home)
+    sources = raw.setdefault("sources", {})
+    section = sources.get(name)
+    if not isinstance(section, dict):
+        section = {}
+    else:
+        section = dict(section)
+    for key in allowed:
+        if key in values:
+            val = str(values[key] or "").strip()
+            if len(val) > 500:
+                raise ValueError(f"{key} ist zu lang")
+            section[key] = val
+    for key in options:
+        if key in values:
+            val = str(values[key] or "").strip()
+            if key == "host" and val not in _JSEARCH_HOSTS:
+                raise ValueError(f"host muss einer sein von: {', '.join(_JSEARCH_HOSTS)}")
+            section[key] = val
+    sources[name] = section
+    write_raw_config(home, raw)
+    return {
+        key: bool(str(section.get(key) or "").strip())
+        for key in (*allowed, *options)
+    }
+
+
 def set_source_enabled(home: Path, name: str, enabled: bool) -> dict[str, Any]:
     """Turn one aggregator (or arbeitsagentur) on/off in the user's config.json."""
     raw = read_raw_config(home)

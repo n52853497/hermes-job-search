@@ -242,6 +242,8 @@
     const [draftsInfo, setDraftsInfo] = useState(null);
     const [draftEdits, setDraftEdits] = useState({});
     const [draftBusy, setDraftBusy] = useState(false);
+    const [creds, setCreds] = useState(null);
+    const [keyInputs, setKeyInputs] = useState({});
 
     const refresh = useCallback(async function () {
       try {
@@ -451,6 +453,50 @@
     useEffect(function () {
       if (tab === "drafts") loadDrafts();
     }, [tab, loadDrafts]);
+
+    const loadCreds = useCallback(async function () {
+      try {
+        const res = await apiGet("/sources/credentials");
+        setCreds(res.sources || {});
+      } catch (e) { setError(String(e.message || e)); }
+    }, []);
+
+    useEffect(function () {
+      if (tab === "scan") loadCreds();
+    }, [tab, loadCreds]);
+
+    const editKey = useCallback(function (name, field, value) {
+      setKeyInputs(function (prev) {
+        const next = Object.assign({}, prev);
+        next[name] = Object.assign({}, prev[name] || {}, { [field]: value });
+        return next;
+      });
+    }, []);
+
+    const saveKeys = useCallback(async function (name) {
+      const entered = keyInputs[name] || {};
+      const payload = {};
+      Object.keys(entered).forEach(function (k) {
+        const v = String(entered[k] || "").trim();
+        if (v) payload[k] = v;
+      });
+      if (name === "jsearch" && creds && creds.jsearch) {
+        payload.host = (entered.host || creds.jsearch.host || "openwebninja");
+      }
+      if (Object.keys(payload).length === 0) { setError("Keine Eingabe – bitte Schlüssel eintragen."); return; }
+      setBusy(true);
+      try {
+        await apiPost("/sources/" + encodeURIComponent(name) + "/keys", payload);
+        setKeyInputs(function (prev) { const next = Object.assign({}, prev); delete next[name]; return next; });
+        setFlash("API-Schlüssel gespeichert für " + (SRC_LABEL[name] || name));
+        await loadCreds();
+        await refresh();
+      } catch (e) { setError(String(e.message || e)); }
+      finally {
+        setBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
+    }, [keyInputs, creds, loadCreds, refresh]);
 
     const editDraft = useCallback(function (id, field, value) {
       setDraftEdits(function (prev) {
@@ -905,6 +951,58 @@
             ]),
           ]);
         }))),
+        h("div", { className: "js-creds", key: "creds" }, [
+          h("p", { className: "js-muted", key: "h" },
+            "API-Schlüssel der optionalen Quellen – lokal in ~/.hermes/job-search/config.json (Rechte 600), " +
+            "gespeicherte Werte werden nie angezeigt. Eintragen, dann Quelle in der Tabelle oben einschalten und scannen."),
+          creds ? [
+            ["adzuna", [["app_id", "Adzuna App-ID", false], ["app_key", "Adzuna App-Key", true]]],
+            ["jsearch", [["api_key", "JSearch API-Key", true]]],
+          ].map(function (spec) {
+            const name = spec[0];
+            const cur = creds[name] || {};
+            const inputs = keyInputs[name] || {};
+            return h("div", { className: "js-cred", key: name }, [
+              h("strong", { key: "n" }, SRC_LABEL[name] || name),
+              ...spec[1].map(function (f) {
+                const field = f[0];
+                const set = !!cur[field];
+                return h("label", { className: "js-field", key: field }, [
+                  h("span", { key: "l" }, f[1] + (set ? " · gesetzt ✓" : " · fehlt")),
+                  h("input", {
+                    key: "i", className: "js-input",
+                    type: f[2] ? "password" : "text",
+                    autoComplete: "off", spellCheck: false,
+                    value: inputs[field] || "",
+                    placeholder: set ? "neu eingeben zum Ersetzen" : "",
+                    disabled: busy,
+                    onChange: function (ev) { editKey(name, field, ev.target.value); },
+                  }),
+                ]);
+              }),
+              name === "jsearch" ? h("label", { className: "js-field", key: "host" }, [
+                h("span", { key: "l" }, "JSearch-Anbieter"),
+                h("select", {
+                  key: "s", className: "js-select",
+                  value: inputs.host || cur.host || "openwebninja",
+                  disabled: busy,
+                  onChange: function (ev) { editKey(name, "host", ev.target.value); },
+                }, [
+                  h("option", { value: "openwebninja", key: "o" }, "openwebninja.com"),
+                  h("option", { value: "rapidapi", key: "r" }, "RapidAPI (rapidapi.com)"),
+                ]),
+              ]) : null,
+              h("div", { className: "js-creds-actions", key: "a" }, [
+                h("button", {
+                  key: "s", className: "js-btn", disabled: busy,
+                  onClick: function () { saveKeys(name); },
+                }, "Schlüssel speichern"),
+                h("span", { className: "js-muted", key: "e" },
+                  cur.enabled ? "Quelle aktiv" : "Quelle aus – in der Tabelle einschalten"),
+              ]),
+            ]);
+          }) : h("p", { className: "js-muted", key: "loading" }, "lade Schlüsselstatus …"),
+        ]),
         overview.stats.last_scan ? h("p", { className: "js-muted", key: "last" },
           "Letzter Scan: " + (overview.stats.last_scan.finished_at || "") +
           " · " + overview.stats.last_scan.new + " neu") : null,
