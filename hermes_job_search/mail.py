@@ -157,10 +157,33 @@ def send_draft_email(cfg: dict[str, Any], to_addr: str, subject: str, body: str,
             if cfg.get("username"):
                 server.login(str(cfg["username"]), str(cfg.get("password") or ""))
             server.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise MailError(_smtp_auth_error_message(exc)) from exc
     except smtplib.SMTPException as exc:
         raise MailError(f"SMTP-Fehler: {type(exc).__name__}: {exc}") from exc
     except OSError as exc:
         raise MailError(f"SMTP-Verbindung fehlgeschlagen: {type(exc).__name__}") from exc
+
+
+def _smtp_auth_error_message(exc: smtplib.SMTPAuthenticationError) -> str:
+    """Explain a rejected login without echoing any credentials."""
+    raw = exc.smtp_error
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "replace")
+    text = str(raw or "")
+    low = text.lower()
+    if "basic authentication is disabled" in low or "5.7.139" in low:
+        return (
+            "SMTP-Anmeldung abgelehnt: Der Server erlaubt kein Passwort-Login "
+            "(Basic Authentication deaktiviert, 535 5.7.139). Outlook.com/Hotmail "
+            "verlangt OAuth2; ein App-Passwort hilft dort nicht. Bitte einen anderen "
+            "SMTP-Anbieter mit App-Passwort oder einen Microsoft-365-Account mit "
+            "erlaubtem SMTP AUTH verwenden."
+        )
+    detail = " ".join(text.split())[:180]
+    if detail:
+        return f"SMTP-Anmeldung fehlgeschlagen – Benutzername/Passwort prüfen ({detail})."
+    return "SMTP-Anmeldung fehlgeschlagen – Benutzername/Passwort prüfen."
 
 
 # -- SMTP account settings (write-only from the dashboard) ------------------
@@ -282,7 +305,7 @@ def test_smtp_connection(home: Path | str | None = None) -> dict[str, Any]:
                 server.login(str(cfg["username"]), str(cfg.get("password") or ""))
             server.noop()
     except smtplib.SMTPAuthenticationError as exc:
-        raise MailError("SMTP-Anmeldung fehlgeschlagen – Benutzername/Passwort prüfen.") from exc
+        raise MailError(_smtp_auth_error_message(exc)) from exc
     except smtplib.SMTPException as exc:
         raise MailError(f"SMTP-Test fehlgeschlagen: {type(exc).__name__}: {exc}") from exc
     except OSError as exc:

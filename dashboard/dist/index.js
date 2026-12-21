@@ -884,7 +884,9 @@
             "E-Mail-Konto für den Versand" + (smtpOk ? " · eingerichtet ✓" : " · nicht eingerichtet")),
           h("p", { className: "js-muted", key: "hint" },
             "Zugangsdaten liegen nur lokal in ~/.hermes/job-search/smtp.json (Rechte 600); " +
-            "das Passwort wird nie zurückgezeigt. Gmail/Outlook: App-Passwort verwenden, nicht das Kontopasswort."),
+            "das Passwort wird nie zurückgezeigt. Gmail/Outlook: App-Passwort verwenden, nicht das Kontopasswort. " +
+            "Hinweis: Outlook.com/Hotmail lehnt Passwort-Login inzwischen ab (535 5.7.139, Basic Auth deaktiviert) – " +
+            "dort funktioniert nur OAuth2 oder ein anderer SMTP-Anbieter."),
           h("div", { className: "js-smtp-grid", key: "grid" }, [
             smtpField("host", "SMTP-Host", "text", "z. B. smtp.gmail.com"),
             smtpField("port", "Port", "number", "587"),

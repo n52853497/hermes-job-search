@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import smtplib
 import stat
 
 import pytest
 
 from hermes_job_search.mail import (
     MailError,
+    _smtp_auth_error_message,
     save_smtp_config,
     smtp_config,
     smtp_settings,
@@ -91,3 +93,12 @@ def test_smtp_connection_requires_private_config(profile_home):
     (profile_home / "smtp.json").chmod(0o644)
     with pytest.raises(MailError, match="nicht eingerichtet"):
         probe_smtp(profile_home)
+
+
+def test_basic_auth_disabled_error_explains_oauth_requirement():
+    exc = smtplib.SMTPAuthenticationError(
+        535, b"5.7.139 Authentication unsuccessful, basic authentication is disabled.")
+    msg = _smtp_auth_error_message(exc)
+    assert "5.7.139" in msg and "OAuth2" in msg and "App-Passwort" in msg
+    generic = _smtp_auth_error_message(smtplib.SMTPAuthenticationError(535, b"authentication failed"))
+    assert "Benutzername/Passwort" in generic
