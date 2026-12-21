@@ -244,6 +244,11 @@
     const [draftBusy, setDraftBusy] = useState(false);
     const [creds, setCreds] = useState(null);
     const [keyInputs, setKeyInputs] = useState({});
+    const [excludeAgencies, setExcludeAgencies] = useState(false);
+    const [smtpInfo, setSmtpInfo] = useState(null);
+    const [smtpForm, setSmtpForm] = useState({});
+    const [smtpBusy, setSmtpBusy] = useState(false);
+    const [smtpMsg, setSmtpMsg] = useState("");
 
     const refresh = useCallback(async function () {
       try {
@@ -255,6 +260,7 @@
         ]);
         setOverview(ov);
         setJobs(list.jobs || []);
+        setExcludeAgencies(!!list.exclude_agencies);
         setError("");
       } catch (e) {
         setError(String(e.message || e));
@@ -450,9 +456,71 @@
       } catch (e) { setError(String(e.message || e)); }
     }, []);
 
+    const toggleAgencies = useCallback(async function (checked) {
+      setBusy(true);
+      try {
+        await apiPost("/filters/agencies", { enabled: checked });
+        setExcludeAgencies(checked);
+        setFlash(checked ? "Vermittler/Zeitarbeit werden ausgeblendet (auch bei künftigen Scans)"
+          : "Vermittler/Zeitarbeit werden wieder angezeigt");
+        await refresh();
+      } catch (e) { setError(String(e.message || e)); }
+      finally {
+        setBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
+    }, [refresh]);
+
+    const loadSmtp = useCallback(async function () {
+      try {
+        const s = await apiGet("/smtp");
+        setSmtpInfo(s);
+        setSmtpForm({
+          host: s.host || "", port: String(s.port || 587), username: s.username || "",
+          password: "", from_addr: s.from_addr || "",
+          starttls: !!s.starttls, ssl: !!s.ssl,
+        });
+      } catch (e) { setError(String(e.message || e)); }
+    }, []);
+
     useEffect(function () {
-      if (tab === "drafts") loadDrafts();
-    }, [tab, loadDrafts]);
+      if (tab === "drafts") { loadDrafts(); loadSmtp(); }
+    }, [tab, loadDrafts, loadSmtp]);
+
+    const editSmtp = useCallback(function (field, value) {
+      setSmtpForm(function (prev) { return Object.assign({}, prev, { [field]: value }); });
+    }, []);
+
+    const saveSmtp = useCallback(async function () {
+      setSmtpBusy(true);
+      setSmtpMsg("");
+      try {
+        const payload = {
+          host: String(smtpForm.host || "").trim(),
+          port: Number(smtpForm.port || 587),
+          username: String(smtpForm.username || "").trim(),
+          from_addr: String(smtpForm.from_addr || "").trim(),
+          starttls: !!smtpForm.starttls,
+          ssl: !!smtpForm.ssl,
+        };
+        if (String(smtpForm.password || "").length) payload.password = smtpForm.password;
+        const res = await apiPost("/smtp", payload);
+        setSmtpMsg(res.configured ? "Gespeichert – SMTP ist eingerichtet." : (res.detail || "Gespeichert."));
+        await loadDrafts();
+        await loadSmtp();
+      } catch (e) { setSmtpMsg("Fehler: " + String(e.message || e)); }
+      finally { setSmtpBusy(false); }
+    }, [smtpForm, loadDrafts, loadSmtp]);
+
+    const testSmtp = useCallback(async function () {
+      setSmtpBusy(true);
+      setSmtpMsg("teste Verbindung …");
+      try {
+        const res = await apiPost("/smtp/test", {});
+        setSmtpMsg(res.detail || "Verbindung OK.");
+      } catch (e) { setSmtpMsg("Fehler: " + String(e.message || e)); }
+      finally { setSmtpBusy(false); }
+    }, []);
 
     const loadCreds = useCallback(async function () {
       try {
@@ -766,6 +834,19 @@
       const candidates = info.candidates || [];
       const smtpOk = info.smtp && info.smtp.configured;
       const autoSend = !!info.auto_send_after_approve;
+      const sf = smtpForm || {};
+      function smtpField(field, label, type, placeholder) {
+        return h("label", { className: "js-field", key: field }, [
+          h("span", { key: "l" }, label),
+          h("input", {
+            key: "i", className: "js-input", type: type,
+            value: sf[field] !== undefined ? sf[field] : "",
+            placeholder: placeholder || "", disabled: smtpBusy,
+            autoComplete: "off",
+            onChange: function (ev) { editSmtp(field, ev.target.value); },
+          }),
+        ]);
+      }
       return h("div", { className: "js-drafts" }, [
         h("p", { className: "js-muted", key: "hint" },
           "Ablauf: Entwurf aus einer Stelle anlegen (Lebenslauf, ggf. Anschreiben, E-Mail-Text), prüfen und anpassen, " +
@@ -782,6 +863,49 @@
           h("span", { className: "js-muted", key: "smtp" },
             smtpOk ? "SMTP eingerichtet." : (info.smtp && info.smtp.detail) || "SMTP nicht eingerichtet."),
         ]),
+        smtpInfo ? h("details", { className: "js-smtp", key: "smtp-form", open: !smtpOk }, [
+          h("summary", { key: "sum" },
+            "E-Mail-Konto für den Versand" + (smtpOk ? " · eingerichtet ✓" : " · nicht eingerichtet")),
+          h("p", { className: "js-muted", key: "hint" },
+            "Zugangsdaten liegen nur lokal in ~/.hermes/job-search/smtp.json (Rechte 600); " +
+            "das Passwort wird nie zurückgezeigt. Gmail/Outlook: App-Passwort verwenden, nicht das Kontopasswort."),
+          h("div", { className: "js-smtp-grid", key: "grid" }, [
+            smtpField("host", "SMTP-Host", "text", "z. B. smtp.gmail.com"),
+            smtpField("port", "Port", "number", "587"),
+            smtpField("username", "Benutzername", "text", "meist die E-Mail-Adresse"),
+            smtpField("password", "Passwort" + (smtpInfo.password_set ? " · gesetzt ✓" : ""),
+              "password", smtpInfo.password_set ? "leer lassen zum Behalten" : ""),
+            smtpField("from_addr", "Absenderadresse", "email", "name@domain.de"),
+          ]),
+          h("div", { className: "js-profile-actions", key: "checks" }, [
+            h("label", { className: "js-check", key: "tls" }, [
+              h("input", {
+                type: "checkbox", key: "i", checked: !!sf.starttls, disabled: smtpBusy,
+                onChange: function (e) { editSmtp("starttls", e.target.checked); },
+              }),
+              h("span", { key: "s" }, "STARTTLS (meist Port 587)"),
+            ]),
+            h("label", { className: "js-check", key: "ssl" }, [
+              h("input", {
+                type: "checkbox", key: "i", checked: !!sf.ssl, disabled: smtpBusy,
+                onChange: function (e) { editSmtp("ssl", e.target.checked); },
+              }),
+              h("span", { key: "s" }, "SSL (Port 465)"),
+            ]),
+          ]),
+          h("div", { className: "js-profile-actions", key: "actions" }, [
+            h("button", {
+              className: "js-btn", key: "save", disabled: smtpBusy,
+              onClick: function () { saveSmtp(); },
+            }, "E-Mail-Konto speichern"),
+            h("button", {
+              className: "js-btn", key: "test", disabled: smtpBusy || !smtpOk,
+              title: smtpOk ? "Verbindet sich und meldet sich an, ohne eine E-Mail zu senden." : "Erst speichern.",
+              onClick: function () { testSmtp(); },
+            }, "Verbindung testen"),
+          ]),
+          smtpMsg ? h("p", { className: "js-muted", key: "msg" }, smtpMsg) : null,
+        ]) : null,
         candidates.length ? h("div", { className: "js-candidates", key: "cand" }, [
           h("div", { className: "js-muted", key: "t" }, "Kandidaten ohne Entwurf (Score ≥ 3):"),
           h("div", { className: "js-profile-actions", key: "list" }, candidates.map(function (c) {
@@ -1062,6 +1186,16 @@
           }, "×") : null,
           h("span", { className: "js-muted", key: "c" },
             query ? jobs.length + " Treffer" : jobs.length + " Stellen"),
+        ]),
+        h("label", {
+          className: "js-check", key: "agencies",
+          title: "Postings von Personalüberlassung, Vermittlungsagenturen und Recruitern ausblenden – auch bei künftigen Scans.",
+        }, [
+          h("input", {
+            type: "checkbox", key: "i", checked: excludeAgencies, disabled: busy,
+            onChange: function (e) { toggleAgencies(e.target.checked); },
+          }),
+          h("span", { key: "s" }, "Ohne Vermittler/Zeitarbeit"),
         ]),
       ]) : null,
       tab === "jobs" ? renderJobs()

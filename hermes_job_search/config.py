@@ -70,6 +70,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "scan": {
         # Keep only postings whose title matches a profile role or skill term.
         "title_filter": True,
+        # Hide/skip postings from staffing and recruiting agencies (heuristic).
+        "exclude_agencies": False,
         "max_jobs_per_board": 200,
     },
     "tracker": {
@@ -162,6 +164,19 @@ def write_raw_config(home: Path, raw: dict[str, Any]) -> Path:
     path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     path.chmod(0o600)
     return path
+
+
+def set_exclude_agencies(home: Path, enabled: bool) -> bool:
+    """Toggle ``scan.exclude_agencies`` in local config.json (0600, with backup)."""
+    raw = read_raw_config(home)
+    scan = raw.get("scan")
+    if not isinstance(scan, dict):
+        scan = {}
+    scan = dict(scan)
+    scan["exclude_agencies"] = bool(enabled)
+    raw["scan"] = scan
+    write_raw_config(home, raw)
+    return bool(scan["exclude_agencies"])
 
 
 SOURCE_SECRET_FIELDS: dict[str, tuple[str, ...]] = {

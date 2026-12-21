@@ -39,6 +39,14 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   "Bereits beworben nachtragen" with the actual application date
   (`applied_at` on `POST /track`, follow-up counted from that day) so
   applications sent earlier can be pulled into the tracker.
+- **Agency filter (optional)** — checkbox *Ohne Vermittler/Zeitarbeit* in the Jobs tab
+  (`scan.exclude_agencies` in `config.json`). It hides postings from staffing and
+  recruiting agencies: company markers (Personalvermittlung, Arbeitsvermittlung,
+  Zeitarbeit, Personalmanagement, Hays, Randstad, …) and unambiguous phrases in the
+  description (Arbeitnehmerüberlassung, „Unser Mandant“, „Für unseren Kunden ist …“).
+  Negations such as „nicht im Rahmen einer Personalvermittlung“ are ignored. When on,
+  scans skip those postings (`excluded_agencies` in the scan report) and all listings
+  hide them (`hermes-job-search list --all-agencies` overrides for one call).
 - **Documents** — a tailored resume per posting, built only from
   `profile.md` facts: bullets are selected by overlap with the posting, never
   rewritten into new claims. A cover letter is added only when the posting asks for
@@ -54,8 +62,10 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   subject and text built from profile facts only). Flow: create from a posting →
   edit → *Freigeben* → *Senden*; editing resets an approval to draft, and sending
   switches the tracker to `applied`. Sending needs a local `~/.hermes/job-search/smtp.json`
-  (`host, port, username, password, from, starttls`, mode 600); it never lands in the
-  repo or in error messages. Setting *Nach Freigabe automatisch senden*
+  (`host, port, username, password, from, starttls, ssl`, mode 600); it never lands in the
+  repo or in error messages. Set it up in the *Entwürfe* tab under *E-Mail-Konto für den
+  Versand* (write-only password fields, saved values are never shown again; *Verbindung
+  testen* logs in without sending a mail). Setting *Nach Freigabe automatisch senden*
   (`drafts.auto_send_after_approve` in `config.json`) sends right after approval.
   Nothing is ever sent without the approve step, and sent drafts are frozen.
   Language is selectable (`de`/`en`): default from `config.json` (`documents.language`),
@@ -141,7 +151,7 @@ $EDITOR ~/.hermes/job-search/profile.md
     "himalayas": {"enabled": true, "count": 100},
     "arbeitsagentur": {"enabled": false, "was": [], "wo": "", "umkreis": 25}
   },
-  "scan": {"title_filter": true, "max_jobs_per_board": 200},
+  "scan": {"title_filter": true, "exclude_agencies": false, "max_jobs_per_board": 200},
   "tracker": {"followup_days": 7},
   "documents": {"language": "de"}
 }

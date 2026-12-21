@@ -87,12 +87,17 @@ def tool_scan(params: dict[str, Any] | None = None, **_kw: Any) -> str:
 
 def tool_jobs(params: dict[str, Any] | None = None, **_kw: Any) -> str:
     params = params or {}
+    home = data_home()
+    exclude = params.get("exclude_agencies")
+    if exclude is None:
+        exclude = bool((load_config(home).get("scan") or {}).get("exclude_agencies"))
     with _store() as store:
         jobs = store.list_jobs(
             min_score=params.get("min_score"),
             verdict=params.get("verdict"),
             unscored=bool(params.get("unscored", False)),
             limit=int(params.get("limit", 20)),
+            exclude_agencies=bool(exclude),
         )
     return _json(_result(True, count=len(jobs), jobs=jobs))
 
@@ -283,7 +288,8 @@ def register(ctx) -> None:
         schema=_schema("job_search_jobs",
                        "List stored postings with score, verdict and tracker status. Filter by min_score, verdict or unscored.",
                        {"min_score": {"type": "number"}, "verdict": {"type": "string", "enum": ["apply", "consider", "skip"]},
-                        "unscored": {"type": "boolean"}, "limit": {"type": "integer"}}),
+                        "unscored": {"type": "boolean"}, "limit": {"type": "integer"},
+                        "exclude_agencies": {"type": "boolean"}}),
         handler=_wrap(tool_jobs),
         description="List stored jobs with scores.",
     )

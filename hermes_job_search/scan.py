@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from . import scoring
+from .agencies import agency_reason
 from .config import data_home, db_path, load_config
 from .profile import Profile, load_profile
 from .sources import (
@@ -94,7 +95,11 @@ def score_unscored(store: Store, profile: Profile) -> int:
 
 
 def _empty_stats() -> dict[str, Any]:
-    return {"found": 0, "filtered": 0, "jobs": [], "errors": []}
+    return {"found": 0, "filtered": 0, "excluded_agencies": 0, "jobs": [], "errors": []}
+
+
+def _agency_excluded(job: dict[str, Any], scan_cfg: dict[str, Any]) -> bool:
+    return bool(scan_cfg.get("exclude_agencies")) and agency_reason(job) is not None
 
 
 def _scan_ats(
@@ -115,6 +120,9 @@ def _scan_ats(
         for job in jobs:
             if scan_cfg.get("title_filter", True) and not _title_matches(job.get("title", ""), profile):
                 stats["filtered"] += 1
+                continue
+            if _agency_excluded(job, scan_cfg):
+                stats["excluded_agencies"] += 1
                 continue
             stats["found"] += 1
             stats["jobs"].append(job)
@@ -138,6 +146,9 @@ def _scan_aggregator(
     for job in jobs:
         if scan_cfg.get("title_filter", True) and not _title_matches(job.get("title", ""), profile):
             stats["filtered"] += 1
+            continue
+        if _agency_excluded(job, scan_cfg):
+            stats["excluded_agencies"] += 1
             continue
         stats["found"] += 1
         stats["jobs"].append(job)
@@ -213,6 +224,7 @@ def run_scan(
         "new": 0,
         "duplicates": 0,
         "variants": 0,
+        "excluded_agencies": 0,
         "errors": [],
         "scored": 0,
         "detail_fetches": 0,
@@ -242,14 +254,19 @@ def run_scan(
             jobs = []
         for job in jobs:
             # The BA search already filters by keyword; no title filter here.
+            if _agency_excluded(job, scan_cfg):
+                stats["excluded_agencies"] += 1
+                continue
             stats["found"] += 1
             stats["jobs"].append(job)
         stats["_fetch_details"] = bool(ba_cfg.get("fetch_details", True))
         batches["arbeitsagentur"] = stats
 
     for name, stats in batches.items():
-        summary = {"found": stats["found"], "filtered": stats["filtered"], "new": 0,
+        summary = {"found": stats["found"], "filtered": stats["filtered"],
+                   "excluded_agencies": stats.get("excluded_agencies", 0), "new": 0,
                    "duplicates": 0, "variants": 0, "errors": list(stats["errors"])}
+        report["excluded_agencies"] += summary["excluded_agencies"]
         for job in stats["jobs"]:
             try:
                 result = store.upsert_job(job)

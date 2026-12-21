@@ -25,6 +25,7 @@ from hermes_job_search.config import (  # noqa: E402
     load_config,
     profile_path,
     read_raw_config,
+    set_exclude_agencies,
     set_source_credentials,
     set_source_enabled,
     source_credentials,
@@ -39,7 +40,12 @@ from hermes_job_search.drafts import (  # noqa: E402
     draft_file,
     send_draft,
 )
-from hermes_job_search.mail import MailError, smtp_status  # noqa: E402
+from hermes_job_search.mail import (  # noqa: E402
+    MailError,
+    save_smtp_config,
+    smtp_settings,
+    test_smtp_connection,
+)
 from hermes_job_search.profile import Profile, load_profile, parse_profile  # noqa: E402
 from hermes_job_search.scan import run_scan  # noqa: E402
 from hermes_job_search.sources import AGGREGATOR_SOURCES, BOARD_SOURCES  # noqa: E402
@@ -85,10 +91,61 @@ def overview() -> dict[str, Any]:
 @router.get("/jobs")
 def jobs(min_score: float | None = None, verdict: str | None = None,
          unscored: bool = False, q: str | None = None, limit: int = 100) -> dict[str, Any]:
+    exclude = bool((load_config(data_home()).get("scan") or {}).get("exclude_agencies"))
     with _store() as store:
         rows = store.list_jobs(min_score=min_score, verdict=verdict, unscored=unscored,
-                               query=q, limit=limit)
-    return {"jobs": rows, "count": len(rows)}
+                               query=q, limit=limit, exclude_agencies=exclude)
+    return {"jobs": rows, "count": len(rows), "exclude_agencies": exclude}
+
+
+class AgencyFilter(BaseModel):
+    enabled: bool
+
+
+@router.get("/filters")
+def filters() -> dict[str, Any]:
+    cfg = load_config(data_home())
+    return {"exclude_agencies": bool((cfg.get("scan") or {}).get("exclude_agencies"))}
+
+
+@router.post("/filters/agencies")
+def set_agency_filter(req: AgencyFilter) -> dict[str, Any]:
+    return {"exclude_agencies": set_exclude_agencies(data_home(), req.enabled)}
+
+
+class SmtpSettingsIn(BaseModel):
+    host: str
+    port: int = 587
+    username: str = ""
+    password: str | None = None
+    from_addr: str
+    starttls: bool = True
+    ssl: bool = False
+
+
+@router.get("/smtp")
+def smtp_get() -> dict[str, Any]:
+    return smtp_settings(data_home())
+
+
+@router.post("/smtp")
+def smtp_save(req: SmtpSettingsIn) -> dict[str, Any]:
+    try:
+        return save_smtp_config(
+            data_home(), host=req.host, port=req.port, username=req.username,
+            password=req.password, from_addr=req.from_addr,
+            starttls=req.starttls, ssl=req.ssl,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/smtp/test")
+def smtp_test() -> dict[str, Any]:
+    try:
+        return test_smtp_connection(data_home())
+    except MailError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/job/{job_id}")
@@ -292,7 +349,7 @@ def drafts() -> dict[str, Any]:
     return {
         "drafts": items,
         "candidates": candidates,
-        "smtp": smtp_status(home),
+        "smtp": smtp_settings(home),
         "auto_send_after_approve": bool((cfg.get("drafts") or {}).get("auto_send_after_approve")),
         "language": (cfg.get("documents") or {}).get("language") or "de",
     }

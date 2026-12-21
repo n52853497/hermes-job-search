@@ -179,3 +179,12 @@
 }
 #hermes-job-search .js-cred { display: flex; flex-direction: column; gap: 6px; }
 #hermes-job-search .js-creds-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+#hermes-job-search .js-smtp {
+  border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 10px; padding: 8px 12px;
+}
+#hermes-job-search .js-smtp > summary { cursor: pointer; font-weight: 600; }
+#hermes-job-search .js-smtp-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 12px;
+  margin: 8px 0;
+}

@@ -23,6 +23,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .agencies import is_agency
+
 STATUSES = ["saved", "draft", "applied", "interview", "offer", "rejected", "withdrawn"]
 
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -270,6 +272,7 @@ class Store:
         query: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        exclude_agencies: bool = False,
     ) -> list[dict[str, Any]]:
         where: list[str] = []
         args: list[Any] = []
@@ -297,14 +300,21 @@ class Store:
             "(SELECT status FROM applications a WHERE a.job_id = j.id ORDER BY a.id DESC LIMIT 1) AS application_status, "
             "(SELECT COUNT(*) FROM job_variants v WHERE v.job_id = j.id) AS variant_count "
             f"FROM jobs j LEFT JOIN scores s ON s.job_id = j.id {clause} "
-            "ORDER BY COALESCE(s.score, 0) DESC, j.posted_at DESC, j.first_seen DESC LIMIT ? OFFSET ?"
+            "ORDER BY COALESCE(s.score, 0) DESC, j.posted_at DESC, j.first_seen DESC"
         )
-        rows = self.conn.execute(sql, (*args, limit, offset)).fetchall()
+        if exclude_agencies:
+            rows = self.conn.execute(sql, args).fetchall()
+        else:
+            rows = self.conn.execute(sql + " LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
         out = []
         for row in rows:
             d = self._job_row(row)
+            if exclude_agencies and is_agency(d):
+                continue
             d.pop("description", None)  # list views stay compact
             out.append(d)
+        if exclude_agencies:
+            out = out[offset:offset + limit]
         return out
 
     def count_jobs(self) -> int:

@@ -115,9 +115,13 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
+    exclude = bool((load_config(data_home()).get("scan") or {}).get("exclude_agencies"))
+    if args.all_agencies:
+        exclude = False
     with _store() as store:
         jobs = store.list_jobs(min_score=args.min_score, verdict=args.verdict,
-                               unscored=args.unscored, limit=args.limit)
+                               unscored=args.unscored, limit=args.limit,
+                               exclude_agencies=exclude)
     for job in jobs:
         score = job.get("score")
         score_txt = f"{score:.1f}" if score is not None else "-"
@@ -233,6 +237,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--verdict", choices=["apply", "consider", "skip"])
     p.add_argument("--unscored", action="store_true")
     p.add_argument("--limit", type=int, default=30)
+    p.add_argument("--all-agencies", action="store_true",
+                   help="show agency postings even when scan.exclude_agencies is on")
     p.set_defaults(func=cmd_list)
 
     p = sub.add_parser("show", help="show one job")
