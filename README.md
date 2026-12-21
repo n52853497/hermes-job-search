@@ -61,7 +61,8 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   for one), and an editable e-mail (recipient = the first address the posting names,
   subject and text built from profile facts only). Flow: create from a posting →
   edit → *Freigeben* → *Senden*; editing resets an approval to draft, and sending
-  switches the tracker to `applied`. Sending needs a local `~/.hermes/job-search/smtp.json`
+  switches the tracker to `applied`. Draft cards start collapsed and open/close with
+  *Öffnen*/*Schließen* in their header (new drafts open automatically). Sending needs a local `~/.hermes/job-search/smtp.json`
   (`host, port, username, password, from, starttls, ssl`, mode 600); it never lands in the
   repo or in error messages. Set it up in the *Entwürfe* tab under *E-Mail-Konto für den
   Versand* (write-only password fields, saved values are never shown again; *Verbindung

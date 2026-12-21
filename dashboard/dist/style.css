@@ -188,3 +188,6 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 12px;
   margin: 8px 0;
 }
+
+#hermes-job-search .js-draft-toggle { margin-left: 4px; white-space: nowrap; }
+#hermes-job-search .js-draft-closed { padding: 8px 14px; }

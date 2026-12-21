@@ -240,6 +240,7 @@
     const [profileSuggestions, setProfileSuggestions] = useState([]);
     const [cvBusy, setCvBusy] = useState(false);
     const [draftsInfo, setDraftsInfo] = useState(null);
+    const [openDrafts, setOpenDrafts] = useState({});
     const [draftEdits, setDraftEdits] = useState({});
     const [draftBusy, setDraftBusy] = useState(false);
     const [creds, setCreds] = useState(null);
@@ -655,11 +656,26 @@
       }
     }, [loadDrafts]);
 
+    const toggleDraft = useCallback(function (id) {
+      setOpenDrafts(function (prev) {
+        const next = Object.assign({}, prev);
+        if (next[id]) delete next[id]; else next[id] = true;
+        return next;
+      });
+    }, []);
+
     const createDraftFromJob = useCallback(async function (job) {
       setDraftBusy(true);
       try {
-        await apiPost("/drafts", { job_id: job.id });
+        const created = await apiPost("/drafts", { job_id: job.id });
         setTab("drafts");
+        if (created && created.id != null) {
+          setOpenDrafts(function (prev) {
+            const next = Object.assign({}, prev);
+            next[created.id] = true;
+            return next;
+          });
+        }
         clearDraftEdit((draftsInfo && draftsInfo.drafts || []).filter(function (d) { return d.job_id === job.id; }).map(function (d) { return d.id; })[0]);
         setFlash("Bewerbungsentwurf angelegt");
         await loadDrafts();
@@ -926,7 +942,8 @@
           const bodyVal = e.body !== undefined ? e.body : (d.body || "");
           const dirty = Object.keys(e).length > 0;
           const frozen = d.status === "sent";
-          return h("div", { className: "js-draft js-draft-" + d.status, key: d.id }, [
+          const isOpen = !!openDrafts[d.id];
+          const children = [
             h("div", { className: "js-draft-head", key: "head" }, [
               h(ScoreBadge, { key: "sc", score: d.score }),
               h("div", { className: "js-job-main", key: "main" }, [
@@ -937,71 +954,89 @@
               ]),
               h("span", { className: "js-draft-badge js-draft-badge-" + d.status, key: "st" },
                 DRAFT_STATUS_LABEL[d.status] || d.status),
-            ]),
-            h("div", { className: "js-draft-docs", key: "docs" }, [
               h("button", {
-                className: "js-btn js-btn-link", key: "r", disabled: !(d.files && d.files.resume_pdf),
-                onClick: function () { openDraftFile(d, "resume.pdf"); },
-              }, "Lebenslauf.pdf öffnen"),
-              h("button", {
-                className: "js-btn js-btn-link", key: "c", disabled: !(d.files && d.files.cover_letter_pdf),
-                onClick: function () { openDraftFile(d, "cover_letter.pdf"); },
-              }, "Anschreiben.pdf öffnen"),
-              d.url ? h("a", {
-                className: "js-link", key: "orig", href: d.url, target: "_blank", rel: "noreferrer",
-              }, "Anzeige öffnen ↗") : null,
-              d.sent_at ? h("span", { className: "js-muted", key: "sent" }, "Gesendet: " + d.sent_at) : null,
-              d.approved_at && d.status === "approved"
-                ? h("span", { className: "js-muted", key: "appr" }, "Freigegeben: " + d.approved_at) : null,
+                className: "js-btn js-draft-toggle", key: "toggle",
+                "aria-expanded": isOpen ? "true" : "false",
+                title: isOpen ? "Entwurf zuklappen" : "Entwurf aufklappen",
+                onClick: function () { toggleDraft(d.id); },
+              }, isOpen ? "Schließen ▾" : "Öffnen ▸"),
             ]),
-            h("label", { className: "js-field", key: "to" }, [
-              h("span", { key: "l" }, "An (E-Mail)"), 
-              h("input", {
-                key: "i", className: "js-input", type: "email", value: toVal, disabled: frozen || draftBusy,
-                placeholder: "keine Adresse in der Anzeige gefunden – bitte eintragen",
-                onChange: function (ev) { editDraft(d.id, "to_addr", ev.target.value); },
-              }),
-            ]),
-            h("label", { className: "js-field", key: "subj" }, [
-              h("span", { key: "l" }, "Betreff"),
-              h("input", {
-                key: "i", className: "js-input", value: subjVal, disabled: frozen || draftBusy,
-                onChange: function (ev) { editDraft(d.id, "subject", ev.target.value); },
-              }),
-            ]),
-            h("label", { className: "js-field", key: "body" }, [
-              h("span", { key: "l" }, "E-Mail-Text"),
-              h("textarea", {
-                key: "i", className: "js-textarea js-draft-body", value: bodyVal, rows: 10,
-                spellCheck: false, disabled: frozen || draftBusy,
-                onChange: function (ev) { editDraft(d.id, "body", ev.target.value); },
-              }),
-            ]),
-            (d.error || d.send_error) ? h("div", { className: "js-error", key: "err" },
-              d.send_error || d.error) : null,
-            h("div", { className: "js-profile-actions", key: "actions" }, [
-              !frozen ? h("button", {
-                key: "save", className: "js-btn", disabled: draftBusy || !dirty,
-                onClick: function () { saveDraft(d); },
-              }, "Speichern") : null,
-              !frozen ? h("button", {
-                key: "regen", className: "js-btn", disabled: draftBusy,
-                onClick: function () { regenerateDraft(d); },
-              }, "Neu erzeugen") : null,
-              !frozen && d.status !== "approved" ? h("button", {
-                key: "approve", className: "js-btn js-btn-primary", disabled: draftBusy || dirty,
-                title: dirty ? "Erst speichern – Freigabe gilt für den gespeicherten Stand." : "",
-                onClick: function () { approveDraft(d); },
-              }, autoSend ? "Freigeben & senden" : "Freigeben") : null,
-              d.status === "approved" ? h("button", {
-                key: "send", className: "js-btn js-btn-primary", disabled: draftBusy || dirty,
-                title: dirty ? "Erst speichern – Senden nutzt den gespeicherten Stand." : (smtpOk ? "" : "SMTP nicht eingerichtet"),
-                onClick: function () { sendDraft(d); },
-              }, "Jetzt senden") : null,
-              d.status === "sent" ? h("span", { className: "js-muted", key: "done" },
-                "Versendet – Entwurf gesperrt.") : null,
-            ]),
-          ]);
+          ];
+          if (isOpen) {
+            children.push(
+              h("div", { className: "js-draft-docs", key: "docs" }, [
+                h("button", {
+                  className: "js-btn js-btn-link", key: "r", disabled: !(d.files && d.files.resume_pdf),
+                  onClick: function () { openDraftFile(d, "resume.pdf"); },
+                }, "Lebenslauf.pdf öffnen"),
+                h("button", {
+                  className: "js-btn js-btn-link", key: "c", disabled: !(d.files && d.files.cover_letter_pdf),
+                  onClick: function () { openDraftFile(d, "cover_letter.pdf"); },
+                }, "Anschreiben.pdf öffnen"),
+                d.url ? h("a", {
+                  className: "js-link", key: "orig", href: d.url, target: "_blank", rel: "noreferrer",
+                }, "Anzeige öffnen ↗") : null,
+                d.sent_at ? h("span", { className: "js-muted", key: "sent" }, "Gesendet: " + d.sent_at) : null,
+                d.approved_at && d.status === "approved"
+                  ? h("span", { className: "js-muted", key: "appr" }, "Freigegeben: " + d.approved_at) : null,
+              ]),
+              h("label", { className: "js-field", key: "to" }, [
+                h("span", { key: "l" }, "An (E-Mail)"),
+                h("input", {
+                  key: "i", className: "js-input", type: "email", value: toVal, disabled: frozen || draftBusy,
+                  placeholder: "keine Adresse in der Anzeige gefunden – bitte eintragen",
+                  onChange: function (ev) { editDraft(d.id, "to_addr", ev.target.value); },
+                }),
+              ]),
+              h("label", { className: "js-field", key: "subj" }, [
+                h("span", { key: "l" }, "Betreff"),
+                h("input", {
+                  key: "i", className: "js-input", value: subjVal, disabled: frozen || draftBusy,
+                  onChange: function (ev) { editDraft(d.id, "subject", ev.target.value); },
+                }),
+              ]),
+              h("label", { className: "js-field", key: "body" }, [
+                h("span", { key: "l" }, "E-Mail-Text"),
+                h("textarea", {
+                  key: "i", className: "js-textarea js-draft-body", value: bodyVal, rows: 10,
+                  spellCheck: false, disabled: frozen || draftBusy,
+                  onChange: function (ev) { editDraft(d.id, "body", ev.target.value); },
+                }),
+              ]),
+            );
+            if (d.error || d.send_error) {
+              children.push(h("div", { className: "js-error", key: "err" },
+                d.send_error || d.error));
+            }
+            children.push(
+              h("div", { className: "js-profile-actions", key: "actions" }, [
+                !frozen ? h("button", {
+                  key: "save", className: "js-btn", disabled: draftBusy || !dirty,
+                  onClick: function () { saveDraft(d); },
+                }, "Speichern") : null,
+                !frozen ? h("button", {
+                  key: "regen", className: "js-btn", disabled: draftBusy,
+                  onClick: function () { regenerateDraft(d); },
+                }, "Neu erzeugen") : null,
+                !frozen && d.status !== "approved" ? h("button", {
+                  key: "approve", className: "js-btn js-btn-primary", disabled: draftBusy || dirty,
+                  title: dirty ? "Erst speichern – Freigabe gilt für den gespeicherten Stand." : "",
+                  onClick: function () { approveDraft(d); },
+                }, autoSend ? "Freigeben & senden" : "Freigeben") : null,
+                d.status === "approved" ? h("button", {
+                  key: "send", className: "js-btn js-btn-primary", disabled: draftBusy || dirty,
+                  title: dirty ? "Erst speichern – Senden nutzt den gespeicherten Stand." : (smtpOk ? "" : "SMTP nicht eingerichtet"),
+                  onClick: function () { sendDraft(d); },
+                }, "Jetzt senden") : null,
+                d.status === "sent" ? h("span", { className: "js-muted", key: "done" },
+                  "Versendet – Entwurf gesperrt.") : null,
+              ]),
+            );
+          }
+          return h("div", {
+            className: "js-draft js-draft-" + d.status + (isOpen ? " js-draft-open" : " js-draft-closed"),
+            key: d.id,
+          }, children);
         })),
       ]);
     }
