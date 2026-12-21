@@ -80,19 +80,28 @@ def test_jsearch_needs_key_and_sets_host_headers():
     def fetch(url, headers=None, timeout=25):
         seen["url"] = url
         seen["headers"] = headers or {}
-        return {"data": [{
+        return {"data": {"jobs": [{
             "job_id": "abc", "job_title": "Java Entwickler", "employer_name": "Acme",
             "job_city": "Berlin", "job_country": "DE", "job_is_remote": False,
             "job_apply_link": "https://x/abc", "job_posted_at_datetime_utc": "2026-12-19T00:00:00Z",
             "job_description": "Java SQL",
-        }]}
+        }], "cursor": "next"}}
 
     jobs = jsearch.search(Profile(), {"api_key": "KEY", "host": "rapidapi", "query": "Java"},
                           fetch=fetch)
-    assert "jsearch.p.rapidapi.com/search" in seen["url"]
+    assert "jsearch.p.rapidapi.com/search-v2" in seen["url"]
     assert seen["headers"]["X-RapidAPI-Key"] == "KEY"
     assert "query=Java+in+Berlin" in seen["url"]
     assert jobs[0]["source"] == "jsearch" and jobs[0]["location"] == "Berlin, DE"
 
-    jsearch.search(Profile(), {"api_key": "KEY", "host": "openwebninja"},
-                   fetch=lambda url, headers=None, timeout=25: {"data": []})
+    # legacy list envelope and job_location fallback still parse
+    legacy = jsearch.search(Profile(), {"api_key": "KEY", "host": "openwebninja"},
+                            fetch=lambda url, headers=None, timeout=25: {"data": [{
+                                "job_id": "old", "job_title": "Dev", "employer_name": "X",
+                                "job_location": "Hamburg", "job_apply_link": "https://x/old",
+                            }]})
+    assert legacy[0]["location"] == "Hamburg"
+
+    with pytest.raises(SourceError, match="data.jobs"):
+        jsearch.search(Profile(), {"api_key": "KEY", "host": "openwebninja"},
+                       fetch=lambda url, headers=None, timeout=25: {"data": {}})

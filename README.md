@@ -170,7 +170,7 @@ Tokens are the board slugs in the public URLs: `boards.greenhouse.io/<token>`,
 | Himalayas | aggregator | – | remote only |
 | FreeHire | aggregator | – (key optional) | optional, off by default; company career pages; `sources.freehire`, details fetched for new postings |
 | Adzuna | aggregator | app_id + app_key | optional, off by default; free key at developer.adzuna.com; keys only in local `config.json` |
-| JSearch | aggregator | api_key | optional, off by default; Google for Jobs (LinkedIn, Indeed, Glassdoor, StepStone); `host`: `openwebninja` or `rapidapi` |
+| JSearch | aggregator | api_key | optional, off by default; Google for Jobs (LinkedIn, Indeed, Glassdoor, StepStone); `host`: `openwebninja` or `rapidapi`; calls `/search-v2` (RapidAPI v5; `/search` answers 404), reads `data.jobs` (or legacy `data` list) |
 | Bundesagentur für Arbeit | search API | opt-in | unofficial, see below |
 
 All endpoints are public and unauthenticated; nothing is scraped. Adzuna and JSearch

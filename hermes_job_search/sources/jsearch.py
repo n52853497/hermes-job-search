@@ -1,8 +1,10 @@
 """JSearch (Google for Jobs) — optional, needs an API key.
 Covers LinkedIn, Indeed, Glassdoor, StepStone and more through Google for Jobs.
-Hosts: ``openwebninja`` (https://api.openwebninja.com/jsearch/search, header
-x-api-key) or ``rapidapi`` (https://jsearch.p.rapidapi.com/search, headers
-X-RapidAPI-Key/X-RapidAPI-Host). Keys live only in local ``config.json``.
+Hosts: ``openwebninja`` (https://api.openwebninja.com/jsearch/search-v2, header
+x-api-key) or ``rapidapi`` (https://jsearch.p.rapidapi.com/search-v2, headers
+X-RapidAPI-Key/X-RapidAPI-Host). The older ``/search`` path returns 404 on
+RapidAPI since v5; ``/search-v2`` answers with ``data.jobs`` (plus ``cursor``).
+Keys live only in local ``config.json``.
 """
 
 from __future__ import annotations
@@ -14,8 +16,8 @@ from .base import SourceError, clean_description, http_json
 
 NAME = "jsearch"
 HOSTS = {
-    "openwebninja": "https://api.openwebninja.com/jsearch/search",
-    "rapidapi": "https://jsearch.p.rapidapi.com/search",
+    "openwebninja": "https://api.openwebninja.com/jsearch/search-v2",
+    "rapidapi": "https://jsearch.p.rapidapi.com/search-v2",
 }
 
 
@@ -23,6 +25,8 @@ def map_job(raw: dict[str, Any]) -> dict[str, Any]:
     city = str(raw.get("job_city") or "").strip()
     country = str(raw.get("job_country") or "").strip()
     location = ", ".join(p for p in (city, country) if p)
+    if not location:
+        location = str(raw.get("job_location") or "").strip()
     return {
         "source": NAME,
         "source_id": str(raw.get("job_id") or ""),
@@ -70,7 +74,11 @@ def search(profile: Any = None, config: dict[str, Any] | None = None,
     }
     url = f"{HOSTS[host]}?{urlencode(params)}"
     data = fetch(url, headers=_headers(host, key))
-    rows = data.get("data") if isinstance(data, dict) else None
+    block = data.get("data") if isinstance(data, dict) else None
+    if isinstance(block, dict):  # search-v2: {"data": {"jobs": [...], "cursor": ...}}
+        rows = block.get("jobs")
+    else:  # legacy /search: {"data": [...]}
+        rows = block
     if not isinstance(rows, list):
-        raise SourceError("JSearch-Antwort hat kein data-Feld")
+        raise SourceError("JSearch-Antwort hat kein data.jobs-Feld")
     return [map_job(r) for r in rows if isinstance(r, dict)]
