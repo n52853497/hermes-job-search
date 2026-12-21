@@ -25,6 +25,16 @@ from typing import Any
 
 STATUSES = ["saved", "draft", "applied", "interview", "offer", "rejected", "withdrawn"]
 
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _valid_day(value: str) -> str:
+    """Validate an ISO calendar date (YYYY-MM-DD) passed in from CLI/API."""
+    if not isinstance(value, str) or not _DAY_RE.match(value):
+        raise ValueError(f"invalid date {value!r}; expected YYYY-MM-DD")
+    date.fromisoformat(value)
+    return value
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
@@ -257,6 +267,7 @@ class Store:
         max_score: float | None = None,
         verdict: str | None = None,
         unscored: bool = False,
+        query: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
@@ -264,6 +275,12 @@ class Store:
         args: list[Any] = []
         if unscored:
             where.append("s.job_id IS NULL")
+        q = (query or "").strip()
+        if q:
+            term = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            cols = ("j.title", "j.company", "j.location", "j.source", "j.description")
+            where.append("(" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in cols) + ")")
+            args.extend([term] * len(cols))
         if min_score is not None:
             where.append("s.score >= ?")
             args.append(min_score)
@@ -311,15 +328,21 @@ class Store:
 
     def create_application(self, job_id: str, status: str = "saved", notes: str = "",
                            next_followup_at: str | None = None,
-                           followup_days: int = 7) -> dict[str, Any]:
+                           followup_days: int = 7,
+                           applied_at: str | None = None) -> dict[str, Any]:
         if status not in STATUSES:
             raise ValueError(f"unknown status {status!r}; expected one of {STATUSES}")
         if not self.get_job(job_id):
             raise KeyError(f"unknown job {job_id!r}")
         stamp = now_iso()
-        applied_at = stamp[:10] if status == "applied" else None
+        day = _valid_day(applied_at) if applied_at else None
+        if status == "applied" and not day:
+            day = stamp[:10]
+        if status != "applied":
+            day = None
         if status == "applied" and not next_followup_at:
-            next_followup_at = (date.today() + timedelta(days=followup_days)).isoformat()
+            base = date.fromisoformat(day) if day else date.today()
+            next_followup_at = (base + timedelta(days=followup_days)).isoformat()
         cur = self.conn.execute(
             "INSERT INTO applications (job_id, status, notes, applied_at, next_followup_at, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -334,7 +357,8 @@ class Store:
 
     def update_application(self, app_id: int, *, status: str | None = None, notes: str | None = None,
                            next_followup_at: str | None = None,
-                           followup_days: int = 7) -> dict[str, Any]:
+                           followup_days: int = 7,
+                           applied_at: str | None = None) -> dict[str, Any]:
         app = self.get_application(app_id)
         if not app:
             raise KeyError(f"unknown application {app_id}")
@@ -342,18 +366,21 @@ class Store:
             raise ValueError(f"unknown status {status!r}; expected one of {STATUSES}")
         stamp = now_iso()
         new_status = status or app["status"]
-        applied_at = app["applied_at"]
+        day = app["applied_at"]
+        if applied_at is not None:
+            day = _valid_day(applied_at)
         followup = next_followup_at if next_followup_at is not None else app["next_followup_at"]
-        if status == "applied":
-            applied_at = applied_at or stamp[:10]
+        if new_status == "applied":
+            day = day or stamp[:10]
             if next_followup_at is None and not app["next_followup_at"]:
-                followup = (date.today() + timedelta(days=followup_days)).isoformat()
+                base = date.fromisoformat(day) if day else date.today()
+                followup = (base + timedelta(days=followup_days)).isoformat()
         if new_status in ("rejected", "withdrawn", "offer"):
             followup = None
         self.conn.execute(
             "UPDATE applications SET status = ?, notes = ?, applied_at = ?, next_followup_at = ?, updated_at = ? "
             "WHERE id = ?",
-            (new_status, notes if notes is not None else app["notes"], applied_at, followup, stamp, app_id),
+            (new_status, notes if notes is not None else app["notes"], day, followup, stamp, app_id),
         )
         self.conn.commit()
         return self.get_application(app_id)

@@ -82,9 +82,10 @@ def overview() -> dict[str, Any]:
 
 @router.get("/jobs")
 def jobs(min_score: float | None = None, verdict: str | None = None,
-         unscored: bool = False, limit: int = 100) -> dict[str, Any]:
+         unscored: bool = False, q: str | None = None, limit: int = 100) -> dict[str, Any]:
     with _store() as store:
-        rows = store.list_jobs(min_score=min_score, verdict=verdict, unscored=unscored, limit=limit)
+        rows = store.list_jobs(min_score=min_score, verdict=verdict, unscored=unscored,
+                               query=q, limit=limit)
     return {"jobs": rows, "count": len(rows)}
 
 
@@ -152,6 +153,7 @@ class TrackRequest(BaseModel):
     status: str | None = Field(default=None)
     notes: str | None = None
     next_followup_at: str | None = None
+    applied_at: str | None = None
 
 
 @router.post("/track")
@@ -162,14 +164,16 @@ def track(req: TrackRequest) -> dict[str, Any]:
             if req.application_id is not None:
                 app = store.update_application(req.application_id, status=req.status, notes=req.notes,
                                                next_followup_at=req.next_followup_at,
-                                               followup_days=followup_days)
+                                               followup_days=followup_days,
+                                               applied_at=req.applied_at)
             else:
                 if not req.job_id:
                     raise ValueError("job_id or application_id required")
                 app = store.create_application(req.job_id, status=req.status or "saved",
                                                notes=req.notes or "",
                                                next_followup_at=req.next_followup_at,
-                                               followup_days=followup_days)
+                                               followup_days=followup_days,
+                                               applied_at=req.applied_at)
         except (KeyError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
     return {"application": app}

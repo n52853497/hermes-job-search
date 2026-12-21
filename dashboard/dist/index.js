@@ -117,6 +117,24 @@
     ]);
   }
 
+  function RetroApply(props) {
+    const job = props.job;
+    const [day, setDay] = useState("");
+    if (job.application_status === "applied") return null;
+    return h("span", { className: "js-retro" }, [
+      h("input", {
+        type: "date", key: "d", className: "js-input js-input-date", value: day,
+        max: new Date().toISOString().slice(0, 10), disabled: props.busy, title: "Datum der Bewerbung",
+        onChange: function (ev) { setDay(ev.target.value); },
+      }),
+      h("button", {
+        key: "b", className: "js-btn", disabled: props.busy,
+        title: "Bereits versendete Bewerbung mit Datum im Tracker nachtragen",
+        onClick: function () { props.onApply(job, day); },
+      }, "Bereits beworben nachtragen"),
+    ]);
+  }
+
   function JobRow(props) {
     const job = props.job;
     const open = props.open;
@@ -186,6 +204,10 @@
             className: "js-btn", key: "draft", disabled: props.docsBusy,
             onClick: function () { props.onCreateDraft(job); },
           }, "Bewerbungsentwurf anlegen →"),
+          h(RetroApply, {
+            key: "retro", job: job, busy: props.docsBusy,
+            onApply: function (j, day) { props.onRetroApply(j, day); },
+          }),
         ]),
         props.docs ? h("div", { className: "js-detail-row", key: "docs" }, [
           h("strong", { key: "t" }, "Dokumente: "),
@@ -202,6 +224,8 @@
     const [overview, setOverview] = useState(null);
     const [jobs, setJobs] = useState([]);
     const [filter, setFilter] = useState("all");
+    const [searchText, setSearchText] = useState("");
+    const [query, setQuery] = useState("");
     const [tab, setTab] = useState("jobs");
     const [openId, setOpenId] = useState(null);
     const [details, setDetails] = useState({});
@@ -223,8 +247,9 @@
       try {
         const [ov, list] = await Promise.all([
           apiGet("/overview"),
-          apiGet("/jobs?limit=100" + (filter === "apply" ? "&min_score=4" :
-            filter === "consider" ? "&min_score=3" : filter === "unscored" ? "&unscored=true" : "")),
+          apiGet("/jobs?limit=200" + (filter === "apply" ? "&min_score=4" :
+            filter === "consider" ? "&min_score=3" : filter === "unscored" ? "&unscored=true" : "") +
+            (query ? "&q=" + encodeURIComponent(query) : "")),
         ]);
         setOverview(ov);
         setJobs(list.jobs || []);
@@ -232,7 +257,12 @@
       } catch (e) {
         setError(String(e.message || e));
       }
-    }, [filter]);
+    }, [filter, query]);
+
+    useEffect(function () {
+      const t = window.setTimeout(function () { setQuery(searchText.trim()); }, 250);
+      return function () { window.clearTimeout(t); };
+    }, [searchText]);
 
     useEffect(function () {
       refresh();
@@ -262,6 +292,24 @@
       try {
         await apiPost("/track", { job_id: job.id, status: status });
         setFlash("Status gesetzt: " + (STATUS_LABEL[status] || status));
+        await refresh();
+      } catch (e) {
+        setError(String(e.message || e));
+      } finally {
+        setBusy(false);
+        window.setTimeout(function () { setFlash(""); }, 4000);
+      }
+    }, [refresh]);
+
+    const trackApplied = useCallback(async function (job, day) {
+      setBusy(true);
+      try {
+        const payload = { status: "applied" };
+        if (day) payload.applied_at = day;
+        if (job.application_id) payload.application_id = job.application_id;
+        else payload.job_id = job.id;
+        await apiPost("/track", payload);
+        setFlash("Bewerbung nachgetragen" + (day ? " am " + day : ""));
         await refresh();
       } catch (e) {
         setError(String(e.message || e));
@@ -660,6 +708,7 @@
           docs: docResults[job.id], docsBusy: docsBusy || draftBusy,
           onDocs: function (j) { generateDocs(j); },
           onCreateDraft: function (j) { createDraftFromJob(j); },
+          onRetroApply: function (j, day) { trackApplied(j, day); },
         });
       }));
     }
@@ -896,12 +945,26 @@
           ? " (" + overview.stats.due_followups + ")" : ""));
       })),
       tab === "jobs" ? h("div", { className: "js-filter", key: "filter" }, [
-        [["all", "Alle"], ["apply", "≥ 4"], ["consider", "≥ 3"], ["unscored", "unbewertet"]].map(function (f) {
+        [[ "all", "Alle"], ["apply", "≥ 4"], ["consider", "≥ 3"], ["unscored", "unbewertet"]].map(function (f) {
           return h("button", {
             key: f[0], className: "js-pill" + (filter === f[0] ? " js-pill-active" : ""),
             onClick: function () { setFilter(f[0]); },
           }, f[1]);
         }),
+        h("span", { className: "js-search", key: "search" }, [
+          h("input", {
+            key: "i", className: "js-input js-search-input", type: "search",
+            placeholder: "Suchen: Firma, Titel, Ort, Text …",
+            value: searchText,
+            onChange: function (ev) { setSearchText(ev.target.value); },
+          }),
+          searchText ? h("button", {
+            key: "x", className: "js-btn js-btn-link", title: "Suche leeren",
+            onClick: function () { setSearchText(""); },
+          }, "×") : null,
+          h("span", { className: "js-muted", key: "c" },
+            query ? jobs.length + " Treffer" : jobs.length + " Stellen"),
+        ]),
       ]) : null,
       tab === "jobs" ? renderJobs()
         : tab === "drafts" ? renderDrafts()

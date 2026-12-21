@@ -34,7 +34,11 @@ taken from Dossier (AGPL-3.0); all code here is original and MIT-licensed.
   `scorer: rules|agent` so the two never blur.
 - **Tracker** — statuses `saved, draft, applied, interview, offer, rejected,
   withdrawn`, a follow-up date (auto-scheduled when you set `applied`), due
-  follow-ups.
+  follow-ups. The Jobs tab has a search box (company, title, location, source,
+  description; server-side via `GET /jobs?q=`), and an expanded job offers
+  "Bereits beworben nachtragen" with the actual application date
+  (`applied_at` on `POST /track`, follow-up counted from that day) so
+  applications sent earlier can be pulled into the tracker.
 - **Documents** — a tailored resume per posting, built only from
   `profile.md` facts: bullets are selected by overlap with the posting, never
   rewritten into new claims. A cover letter is added only when the posting asks for
